@@ -50,6 +50,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
   const [loading, setLoading] = useState(false);
   const [hayMasAntiguas, setHayMasAntiguas] = useState(false);
   const [cargandoMas, setCargandoMas] = useState(false);
+  const [buscandoEnBD, setBuscandoEnBD] = useState(false);
   const [currentUser, setCurrentUser] = useState(currentUserProp || null);
   const [modoEdicion, setModoEdicion] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
@@ -348,8 +349,10 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
     }
   }, [currentUserProp, obtenerSesionUsuario]);
 
-  const construirQueryRequisiciones = useCallback(() => {
-    let query = supabase.from('requisiciones').select('*').neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL');
+  const REQUISICIONES_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, aprobacion_nombre, aprobacion, status_compra, prioridad, total_bs, items, fecha_emision, justificacion, fecha_requerida, gerencia, aprobado_gerente_area, aprobado_gerente_general, aprobado_gerente_proyecto, estado_aprobacion, motivo_rechazo, firma_gerente_general, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_nombre';
+
+  const construirQueryRequisiciones = useCallback((columnas = REQUISICIONES_LIST_COLUMNS) => {
+    let query = supabase.from('requisiciones').select(columnas).neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL');
 
     const emailLower = (currentUser?.correo || '').toLowerCase();
     const esJose = emailLower === 'jcontreras.totalclean@gmail.com';
@@ -524,6 +527,40 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
       setCargandoMas(false);
     }
   }, [currentUser, cargandoMas, historial.length, construirQueryRequisiciones, mapearRequisicionBD]);
+
+  const buscarAntiguasEnBD = useCallback(async (termino) => {
+    const q = (termino || '').trim();
+    if (!currentUser || q.length < 3 || buscandoEnBD) return;
+    setBuscandoEnBD(true);
+    try {
+      const { data, error } = await construirQueryRequisiciones()
+        .or(`correlativo_req.ilike.%${q}%,solicitante.ilike.%${q}%,justificacion.ilike.%${q}%,centro_costo.ilike.%${q}%`)
+        .order('fecha_emision', { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      const encontradas = (data || [])
+        .filter(r => !r.correlativo_req?.startsWith('SYS-'))
+        .map(mapearRequisicionBD);
+      if (encontradas.length === 0) {
+        toast('No se encontraron requisiciones adicionales en todo el historial.', { icon: 'ℹ️' });
+      } else {
+        setHistorial(prev => {
+          const ids = new Set(prev.map(r => r.id));
+          const nuevas = encontradas.filter(n => !ids.has(n.id));
+          if (nuevas.length > 0) {
+            toast.success(`Se encontraron ${nuevas.length} requisición(es) adicional(es) del historial.`);
+          } else {
+            toast('Las coincidencias encontradas ya están visibles en pantalla.', { icon: 'ℹ️' });
+          }
+          return nuevas.length > 0 ? [...prev, ...nuevas] : prev;
+        });
+      }
+    } catch (err) {
+      toast.error('Error buscando en historial: ' + err.message);
+    } finally {
+      setBuscandoEnBD(false);
+    }
+  }, [currentUser, buscandoEnBD, construirQueryRequisiciones, mapearRequisicionBD]);
 
   const cargarMasters = useCallback(async () => {
     const { data: dataCC } = await supabase.from('maestros_centros_costo').select('id, nombre').eq('activo', true).order('nombre');
@@ -1088,6 +1125,25 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
     setMostrarSoportes(detallesSeguros.length > 0 && (facturasSeguras.length > 0));
     setConIva(req.con_iva !== false);
     setShowModal(true);
+
+    // Carga bajo demanda de facturas_url (soportes pesados) solo para la fila abierta
+    if (!req._soportesCargados && req.id) {
+      supabase
+        .from('requisiciones')
+        .select('facturas_url')
+        .eq('id', req.id)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data) {
+            const soportesCompletos = consolidarSoportesRequisicion(data.facturas_url, detallesSeguros);
+            setFacturasUrls(soportesCompletos);
+            setMostrarSoportes(detallesSeguros.length > 0 && soportesCompletos.length > 0);
+            setRequisicionActiva(prev => prev && prev.id === req.id ? { ...prev, facturas_url: soportesCompletos, _soportesCargados: true } : prev);
+            setHistorial(prev => prev.map(h => h.id === req.id ? { ...h, facturas_url: soportesCompletos, _soportesCargados: true } : h));
+          }
+        })
+        .catch(err => console.warn('Aviso cargando soportes bajo demanda:', err));
+    }
   };
 
   const manejarRechazarGerenteProyecto = () => {
@@ -3182,15 +3238,38 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
           borderRadius: '12px',
           border: '1px solid #e2e8f0'
         }}>
-          <div style={{ flex: 1, position: 'relative' }}>
-            <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}>🔍</span>
-            <input
-              className="input-tc"
-              style={{ width: '100%', paddingLeft: '35px', margin: 0, backgroundColor: 'white', boxSizing: 'border-box' }}
-              placeholder="Buscar por solicitante o N° REQ..."
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-            />
+          <div style={{ flex: 1, position: 'relative', display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div style={{ flex: 1, position: 'relative' }}>
+              <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}>🔍</span>
+              <input
+                className="input-tc"
+                style={{ width: '100%', paddingLeft: '35px', margin: 0, backgroundColor: 'white', boxSizing: 'border-box' }}
+                placeholder="Buscar por solicitante o N° REQ..."
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+              />
+            </div>
+            {busqueda.trim().length >= 3 && (
+              <button
+                type="button"
+                onClick={() => buscarAntiguasEnBD(busqueda)}
+                disabled={buscandoEnBD}
+                title="Buscar directamente en todo el historial de la base de datos"
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #0284c7',
+                  backgroundColor: '#e0f2fe',
+                  color: '#0369a1',
+                  fontWeight: '700',
+                  fontSize: '0.78rem',
+                  whiteSpace: 'nowrap',
+                  cursor: buscandoEnBD ? 'wait' : 'pointer'
+                }}
+              >
+                {buscandoEnBD ? 'Buscando...' : '🔎 Buscar en BD'}
+              </button>
+            )}
           </div>
 
           <select

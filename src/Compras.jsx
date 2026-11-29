@@ -487,6 +487,7 @@ const Compras = () => {
   const [loading, setLoading] = useState(false);
   const [hayMasAntiguas, setHayMasAntiguas] = useState(false);
   const [cargandoMas, setCargandoMas] = useState(false);
+  const [buscandoEnBD, setBuscandoEnBD] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -1156,9 +1157,11 @@ const Compras = () => {
         }
       }
 
+      const COMPRAS_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, status_compra, prioridad, total_bs, items, fecha_emision, created_at, justificacion, fecha_requerida, gerencia, estado_aprobacion, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, fecha_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_a, asignado_nombre, comprador_asignado, leido_compras_at';
+
       const { data: allData, error } = await supabase
         .from('requisiciones')
-        .select('*')
+        .select(COMPRAS_LIST_COLUMNS)
         .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
         .eq('estado_aprobacion', 'aprobado_final')
         .order('fecha_emision', { ascending: false })
@@ -1178,10 +1181,11 @@ const Compras = () => {
     if (cargandoMas) return;
     setCargandoMas(true);
     try {
+      const COMPRAS_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, status_compra, prioridad, total_bs, items, fecha_emision, created_at, justificacion, fecha_requerida, gerencia, estado_aprobacion, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, fecha_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_a, asignado_nombre, comprador_asignado, leido_compras_at';
       const from = historial.length;
       const { data: batch, error } = await supabase
         .from('requisiciones')
-        .select('*')
+        .select(COMPRAS_LIST_COLUMNS)
         .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
         .eq('estado_aprobacion', 'aprobado_final')
         .order('fecha_emision', { ascending: false })
@@ -1200,6 +1204,44 @@ const Compras = () => {
       setCargandoMas(false);
     }
   }, [cargandoMas, historial.length, zuleikaPerfil, mapearRequisicionCompras]);
+
+  const buscarAntiguasEnBD = useCallback(async (termino) => {
+    const q = (termino || '').trim();
+    if (q.length < 3 || buscandoEnBD) return;
+    setBuscandoEnBD(true);
+    try {
+      const COMPRAS_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, status_compra, prioridad, total_bs, items, fecha_emision, created_at, justificacion, fecha_requerida, gerencia, estado_aprobacion, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, fecha_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_a, asignado_nombre, comprador_asignado, leido_compras_at';
+      const { data: batch, error } = await supabase
+        .from('requisiciones')
+        .select(COMPRAS_LIST_COLUMNS)
+        .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
+        .eq('estado_aprobacion', 'aprobado_final')
+        .or(`correlativo_req.ilike.%${q}%,solicitante.ilike.%${q}%,justificacion.ilike.%${q}%,centro_costo.ilike.%${q}%`)
+        .order('fecha_emision', { ascending: false })
+        .limit(100);
+
+      if (error) throw error;
+      const encontradas = (batch || []).map(db => mapearRequisicionCompras(db, zuleikaPerfil));
+      if (encontradas.length === 0) {
+        toast('No se encontraron requisiciones aprobadas adicionales en el historial.', { icon: 'ℹ️' });
+      } else {
+        setHistorial(prev => {
+          const ids = new Set(prev.map(r => r.id));
+          const nuevas = encontradas.filter(n => !ids.has(n.id));
+          if (nuevas.length > 0) {
+            toast.success(`Se encontraron ${nuevas.length} requisición(es) adicional(es) del historial.`);
+          } else {
+            toast('Las coincidencias encontradas ya están en pantalla.', { icon: 'ℹ️' });
+          }
+          return nuevas.length > 0 ? [...prev, ...nuevas] : prev;
+        });
+      }
+    } catch (err) {
+      toast.error('Error buscando en historial: ' + err.message);
+    } finally {
+      setBuscandoEnBD(false);
+    }
+  }, [buscandoEnBD, zuleikaPerfil, mapearRequisicionCompras]);
 
   const cargarProveedores = useCallback(async (opts = {}) => {
     try {
@@ -1560,6 +1602,23 @@ const Compras = () => {
     setShowModal(true);
     setExpandirHistorial({});
     obtenerPreciosReferencia(renglonesIniciados);
+
+    if (!req._soportesCargados && req.id) {
+      supabase
+        .from('requisiciones')
+        .select('facturas_url')
+        .eq('id', req.id)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data) {
+            const soportesCompletos = consolidarSoportesRequisicion(data.facturas_url, renglonesIniciados);
+            setFacturasUrls(soportesCompletos);
+            setExpandirSoportes(soportesCompletos.length > 0);
+            setHistorial(prev => prev.map(h => h.id === req.id ? { ...h, facturas_url: soportesCompletos, _soportesCargados: true } : h));
+          }
+        })
+        .catch(err => console.warn('Aviso cargando soportes bajo demanda en Compras:', err));
+    }
   };
 
   const obtenerPreciosReferencia = async (itemsActuales) => {
@@ -4239,15 +4298,38 @@ const Compras = () => {
         </div>
 
         <div style={{ marginTop: '15px', display: 'flex', gap: '15px', backgroundColor: '#f8fafc', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 300px', position: 'relative' }}>
-            <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}>🔍</span>
-            <input
-              className="input-tc"
-              style={{ width: '100%', paddingLeft: '35px', margin: 0, backgroundColor: 'white', boxSizing: 'border-box' }}
-              placeholder="Filtrar por solicitante, folio o descripción..."
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-            />
+          <div style={{ flex: '1 1 300px', position: 'relative', display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div style={{ flex: 1, position: 'relative' }}>
+              <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}>🔍</span>
+              <input
+                className="input-tc"
+                style={{ width: '100%', paddingLeft: '35px', margin: 0, backgroundColor: 'white', boxSizing: 'border-box' }}
+                placeholder="Filtrar por solicitante, folio o descripción..."
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+              />
+            </div>
+            {busqueda.trim().length >= 3 && (
+              <button
+                type="button"
+                onClick={() => buscarAntiguasEnBD(busqueda)}
+                disabled={buscandoEnBD}
+                title="Buscar directamente en todo el historial de la base de datos"
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #0284c7',
+                  backgroundColor: '#e0f2fe',
+                  color: '#0369a1',
+                  fontWeight: '700',
+                  fontSize: '0.78rem',
+                  whiteSpace: 'nowrap',
+                  cursor: buscandoEnBD ? 'wait' : 'pointer'
+                }}
+              >
+                {buscandoEnBD ? 'Buscando...' : '🔎 Buscar en BD'}
+              </button>
+            )}
           </div>
 
           {/* SELECTOR DE SEMANA OPERATIVA / RANGO HISTÓRICO */}
