@@ -657,7 +657,7 @@ const Compras = () => {
   // --- ASIGNACIÓN DE COMPRAS ---
   const [analistas, setAnalistas] = useState([]);
   const [filtroAnalista, setFiltroAnalista] = useState('Todos');
-  const [verSoloMisAsignadas, setVerSoloMisAsignadas] = useState(true);
+  const [verSoloMisAsignadas, setVerSoloMisAsignadas] = useState(false);
   const [loadingAsignacion, setLoadingAsignacion] = useState(false);
   const [zuleikaPerfil, setZuleikaPerfil] = useState(null);
 
@@ -1141,6 +1141,8 @@ const Compras = () => {
     };
   }, []);
 
+  const COMPRAS_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, status_compra, prioridad, total_bs, items, fecha_emision, created_at, justificacion, fecha_requerida, gerencia, estado_aprobacion, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_a, asignado_nombre, leido_compras_at, en_gestion_hoy, paused_at, resumed_at, tiempo_pausado_total, f_finalizado, total_ejecutado';
+
   const cargarRequisicionesAprobadas = useCallback(async () => {
     setLoading(true);
     try {
@@ -1157,14 +1159,13 @@ const Compras = () => {
         }
       }
 
-      const COMPRAS_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, status_compra, prioridad, total_bs, items, fecha_emision, created_at, justificacion, fecha_requerida, gerencia, estado_aprobacion, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, fecha_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_a, asignado_nombre, comprador_asignado, leido_compras_at';
-
       const { data: allData, error } = await supabase
         .from('requisiciones')
         .select(COMPRAS_LIST_COLUMNS)
         .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
         .eq('estado_aprobacion', 'aprobado_final')
         .order('fecha_emision', { ascending: false })
+        .order('id', { ascending: false })
         .range(0, 499);
 
       if (error) throw error;
@@ -1172,6 +1173,7 @@ const Compras = () => {
       setHistorial((allData || []).map(db => mapearRequisicionCompras(db, zProfile)));
     } catch (err) {
       console.error("Error cargando compras:", err.message);
+      toast.error("Error cargando compras: " + err.message);
     } finally {
       setLoading(false);
     }
@@ -1181,7 +1183,6 @@ const Compras = () => {
     if (cargandoMas) return;
     setCargandoMas(true);
     try {
-      const COMPRAS_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, status_compra, prioridad, total_bs, items, fecha_emision, created_at, justificacion, fecha_requerida, gerencia, estado_aprobacion, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, fecha_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_a, asignado_nombre, comprador_asignado, leido_compras_at';
       const from = historial.length;
       const { data: batch, error } = await supabase
         .from('requisiciones')
@@ -1189,15 +1190,20 @@ const Compras = () => {
         .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
         .eq('estado_aprobacion', 'aprobado_final')
         .order('fecha_emision', { ascending: false })
+        .order('id', { ascending: false })
         .range(from, from + 499);
 
       if (error) throw error;
       const nuevas = (batch || []).map(db => mapearRequisicionCompras(db, zuleikaPerfil));
       setHayMasAntiguas((batch || []).length === 500);
-      setHistorial(prev => {
-        const idsExistentes = new Set(prev.map(r => r.id));
-        return [...prev, ...nuevas.filter(n => !idsExistentes.has(n.id))];
-      });
+      if (nuevas.length === 0) {
+        toast('No hay más requisiciones antiguas para cargar.', { icon: 'ℹ️' });
+      } else {
+        setHistorial(prev => {
+          const idsExistentes = new Set(prev.map(r => r.id));
+          return [...prev, ...nuevas.filter(n => !idsExistentes.has(n.id))];
+        });
+      }
     } catch (err) {
       toast.error("Error cargando historial anterior: " + err.message);
     } finally {
@@ -1210,7 +1216,6 @@ const Compras = () => {
     if (q.length < 3 || buscandoEnBD) return;
     setBuscandoEnBD(true);
     try {
-      const COMPRAS_LIST_COLUMNS = 'id, correlativo_req, origen, solicitante, centro_costo, status_compra, prioridad, total_bs, items, fecha_emision, created_at, justificacion, fecha_requerida, gerencia, estado_aprobacion, observaciones, observaciones_direccion, id_referencia_proyecto, user_id, f_aprobacion_proyecto, n_aprobacion_proyecto, f_aprobacion_area, n_aprobacion_area, f_aprobacion_general, fecha_aprobacion_general, n_aprobacion_general, f_culminacion_compras, f_inicio_compras, fecha_limite_compra, is_pausada, motivo_postergacion, con_iva, asignado_a, asignado_nombre, comprador_asignado, leido_compras_at';
       const { data: batch, error } = await supabase
         .from('requisiciones')
         .select(COMPRAS_LIST_COLUMNS)
@@ -1218,6 +1223,7 @@ const Compras = () => {
         .eq('estado_aprobacion', 'aprobado_final')
         .or(`correlativo_req.ilike.%${q}%,solicitante.ilike.%${q}%,justificacion.ilike.%${q}%,centro_costo.ilike.%${q}%`)
         .order('fecha_emision', { ascending: false })
+        .order('id', { ascending: false })
         .limit(100);
 
       if (error) throw error;
@@ -4192,63 +4198,6 @@ const Compras = () => {
           <p style={{ margin: '4px 0 0 0', color: '#64748b', fontSize: '0.9rem', fontWeight: '500', fontFamily: 'Inter, sans-serif' }}>
             Procesamiento de requisiciones con aprobación de Gerencia General
           </p>
-        </div>
-
-        {/* TARJETA / BADGE DE CONTROL DE FONDOS EN TIEMPO REAL */}
-        <div style={{
-          backgroundColor: semaforoConfig.bg,
-          border: `2px solid ${semaforoConfig.borderColor}`,
-          borderRadius: '16px',
-          padding: '12px 20px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '16px',
-          boxShadow: '0 4px 12px rgba(0,0,0,0.04)',
-          transition: 'all 0.3s ease'
-        }}>
-          <div style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '12px',
-            backgroundColor: semaforoConfig.badgeBg,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '20px'
-          }}>
-            {semaforoConfig.icon}
-          </div>
-
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '10px', fontWeight: '900', letterSpacing: '0.05em', color: semaforoConfig.color, textTransform: 'uppercase' }}>
-                {semaforoConfig.estadoText}
-              </span>
-              {presupuestoAsignado > 0 && (
-                <span style={{
-                  fontSize: '9px',
-                  fontWeight: '800',
-                  backgroundColor: semaforoConfig.badgeBg,
-                  color: semaforoConfig.badgeText,
-                  padding: '2px 6px',
-                  borderRadius: '4px'
-                }}>
-                  {porcentajeDisponible.toFixed(1)}% DISP.
-                </span>
-              )}
-            </div>
-
-            <div style={{ fontSize: '1.25rem', fontWeight: '950', color: '#0f172a', margin: '2px 0' }}>
-              $ {saldoDisponibleFondo.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: '700', marginLeft: '6px' }}>
-                disponibles
-              </span>
-            </div>
-
-            <div style={{ fontSize: '0.7rem', color: '#475569', fontWeight: '600' }}>
-              Asignados: <strong style={{ color: '#0f172a' }}>$ {presupuestoAsignado.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong> | Ejecutado: <strong>$ {totalEjecutadoCompras.toLocaleString('de-DE', { minimumFractionDigits: 2 })}</strong>
-            </div>
-          </div>
         </div>
       </div>
 

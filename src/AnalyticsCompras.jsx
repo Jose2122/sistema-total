@@ -68,10 +68,11 @@ const AnalyticsCompras = ({ usuario }) => {
     const fetchData = useCallback(async () => {
         setLoading(true);
         try {
-            // Requisiciones (paginación estricta y exclusión de registro maestro de sistema)
+            // Requisiciones (columnas necesarias sin facturas_url TOAST)
+            const ANALYTICS_REQ_COLS = 'id, correlativo_req, solicitante, gerencia, centro_costo, prioridad, status_compra, estado_aprobacion, total_bs, total_ejecutado, items, fecha_emision, created_at, justificacion, observaciones, f_aprobacion_proyecto, f_aprobacion_area, f_aprobacion_general, f_inicio_compras, f_culminacion_compras, f_finalizado, fecha_limite_compra, is_pausada, paused_at, resumed_at, tiempo_pausado_total, asignado_a, asignado_nombre, leido_compras_at, en_gestion_hoy, con_iva';
             const { data: reqs, error: reqError } = await supabase
                 .from('requisiciones')
-                .select('*')
+                .select(ANALYTICS_REQ_COLS)
                 .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
                 .not('estado_aprobacion', 'eq', 'ANULADA')
                 .order('fecha_emision', { ascending: false })
@@ -111,18 +112,24 @@ const AnalyticsCompras = ({ usuario }) => {
             if (debounceTimer) clearTimeout(debounceTimer);
             debounceTimer = setTimeout(() => {
                 fetchData();
-            }, 2000);
+            }, 15000);
         };
 
-        // Suscribirse a cambios en tiempo real con debounce
+        // Suscribirse a cambios en tiempo real con actualización incremental en UPDATE
         const reqChannel = supabase
             .channel('compras_analytics_realtime')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'requisiciones' }, (payload) => {
                 if (payload?.new?.correlativo_req === 'SYS-PROVEEDORES-CENTRAL') return;
+                if (payload.eventType === 'UPDATE' && payload.new?.id) {
+                    setData(prev => prev.map(r => r.id === payload.new.id ? { ...r, ...payload.new } : r));
+                    return;
+                }
                 fetchDebounced();
             })
-            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'requisicion_logs' }, () => {
-                fetchDebounced();
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'requisicion_logs' }, (payload) => {
+                if (payload?.new) {
+                    setLogs(prev => [payload.new, ...prev.slice(0, 49)]);
+                }
             })
             .subscribe();
 

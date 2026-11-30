@@ -1,23 +1,13 @@
-import { createClient } from '@supabase/supabase-js';
 import fs from 'fs';
-import path from 'path';
 
-const envContent = fs.readFileSync('.env.local', 'utf-8');
-const env = {};
-envContent.split('\n').forEach(line => {
-  const parts = line.split('=');
-  if (parts.length >= 2) {
-    const key = parts[0].trim();
-    const val = parts.slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
-    env[key] = val;
-  }
-});
+const env = fs.readFileSync('.env', 'utf8');
+const url = env.match(/VITE_SUPABASE_URL=(.*)/)?.[1]?.trim().replace(/['"]/g, '');
+const key = env.match(/VITE_SUPABASE_ANON_KEY=(.*)/)?.[1]?.trim().replace(/['"]/g, '');
 
-const supabase = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY);
-
-async function checkJarlen() {
-    const { data: jarlen } = await supabase.from('perfiles').select('*').ilike('nombre', '%Jarlen%').maybeSingle();
-    console.log("Perfil de Jarlen:", jarlen);
+async function run() {
+  const res = await fetch(`${url}/rest/v1/requisiciones?solicitante=ilike.%25Jarlen%25&select=id,correlativo_req,solicitante,user_id,created_at`, {
+    headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
+  });
+  console.log("Requisiciones de Jarlen:", await res.json());
 }
-
-checkJarlen();
+run();

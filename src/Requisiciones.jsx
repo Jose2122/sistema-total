@@ -467,7 +467,10 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
     setLoading(true);
     try {
       const query = construirQueryRequisiciones();
-      const { data, error } = await query.order('fecha_emision', { ascending: false }).range(0, 399);
+      const { data, error } = await query
+        .order('fecha_emision', { ascending: false })
+        .order('id', { ascending: false })
+        .range(0, 399);
 
       if (error) throw error;
       if (data) {
@@ -487,10 +490,14 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
         ])].filter(Boolean).sort();
         setListaGerencias(gerencias);
 
-        // Por defecto para Gerentes: mostrar lo que tienen pendiente
-        if (myRank === 2.5 && filtroAprobacion === 'Todos') setFiltroAprobacion('pendiente_proyecto');
-        if (myRank === 3 && filtroAprobacion === 'Todos') setFiltroAprobacion('pendiente_area');
-        if (myRank === 4 && filtroAprobacion === 'Todos') setFiltroAprobacion('enviada_general');
+        // Por defecto para Gerentes: mostrar lo que tienen pendiente (solo si su vista tiene la tarjeta correspondiente)
+        const rolLower = (currentUser.rol || '').toLowerCase();
+        const esAnalistaOCoordinador = rolLower.includes('analista') || rolLower.includes('coordinador');
+        if (!esAnalistaOCoordinador) {
+          if (myRank === 2.5 && filtroAprobacion === 'Todos') setFiltroAprobacion('pendiente_proyecto');
+          if (myRank === 3 && filtroAprobacion === 'Todos') setFiltroAprobacion('pendiente_area');
+          if (myRank === 4 && filtroAprobacion === 'Todos') setFiltroAprobacion('enviada_general');
+        }
 
         // Extraer IDs de referencia únicos para el datalist
         const prevIds = [...new Set(data.map(db => db.id_referencia_proyecto).filter(id => id))];
@@ -509,24 +516,63 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
     try {
       const from = historial.length;
       const query = construirQueryRequisiciones();
-      const { data, error } = await query.order('fecha_emision', { ascending: false }).range(from, from + 399);
+      const { data, error } = await query
+        .order('fecha_emision', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + 399);
       if (error) throw error;
       if (data) {
         setHayMasAntiguas(data.length === 400);
         const nuevas = data
           .filter(r => !r.correlativo_req?.startsWith('SYS-'))
           .map(mapearRequisicionBD);
+
+        if (nuevas.length === 0) {
+          toast('No hay más requisiciones antiguas para cargar.', { icon: 'ℹ️' });
+          return;
+        }
+
+        let agregadas = 0;
         setHistorial(prev => {
           const ids = new Set(prev.map(r => r.id));
-          return [...prev, ...nuevas.filter(n => !ids.has(n.id))];
+          const unicas = nuevas.filter(n => !ids.has(n.id));
+          agregadas = unicas.length;
+          return [...prev, ...unicas];
         });
+
+        const hayFiltroActivo = filtroAprobacion !== 'Todos' || filtroDepto !== 'Todos' || filtroStatusCompra !== 'Todos' || filtroCC !== 'Todos' || filtroSolicitante !== 'Todos';
+        if (hayFiltroActivo) {
+          const coinciden = nuevas.filter(req => {
+            const okAprob = filtroAprobacion === 'Todos' ||
+              (filtroAprobacion === 'pendientes_especiales'
+                ? ['pendiente_proyecto', 'pendiente_area', 'enviada_general', 'rechazada', 'ANULADA'].includes(req.estado_aprobacion)
+                : filtroAprobacion === 'pendientes_de_aprobacion'
+                  ? ['pendiente_proyecto', 'pendiente_area', 'enviada_general'].includes(req.estado_aprobacion)
+                  : filtroAprobacion === 'rechazadas_y_anuladas'
+                    ? ['rechazada', 'ANULADA'].includes(req.estado_aprobacion)
+                    : req.estado_aprobacion === filtroAprobacion);
+            const okDepto = filtroDepto === 'Todos' || req.gerencia === filtroDepto;
+            const okCC = filtroCC === 'Todos' || (req.centroCosto || '').includes(filtroCC);
+            const okSol = filtroSolicitante === 'Todos' || req.solicitante === filtroSolicitante;
+            const sReq = (req.status || '').replace(/_/g, ' ').toUpperCase();
+            const sFil = filtroStatusCompra.replace(/_/g, ' ').toUpperCase();
+            const okStatus = filtroStatusCompra === 'Todos' || sReq === sFil;
+            return okAprob && okDepto && okCC && okSol && okStatus;
+          }).length;
+
+          if (coinciden === 0) {
+            toast(`Se cargaron ${agregadas || nuevas.length} registros antiguos, pero ninguno coincide con el filtro activo.`, { icon: 'ℹ️' });
+          } else {
+            toast.success(`Se cargaron ${coinciden} coincidencia(s) más del historial antiguo.`);
+          }
+        }
       }
     } catch (err) {
       toast.error("Error cargando requisiciones anteriores: " + err.message);
     } finally {
       setCargandoMas(false);
     }
-  }, [currentUser, cargandoMas, historial.length, construirQueryRequisiciones, mapearRequisicionBD]);
+  }, [currentUser, cargandoMas, historial.length, construirQueryRequisiciones, mapearRequisicionBD, filtroAprobacion, filtroDepto, filtroStatusCompra, filtroCC, filtroSolicitante]);
 
   const buscarAntiguasEnBD = useCallback(async (termino) => {
     const q = (termino || '').trim();
@@ -536,6 +582,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
       const { data, error } = await construirQueryRequisiciones()
         .or(`correlativo_req.ilike.%${q}%,solicitante.ilike.%${q}%,justificacion.ilike.%${q}%,centro_costo.ilike.%${q}%`)
         .order('fecha_emision', { ascending: false })
+        .order('id', { ascending: false })
         .limit(100);
       if (error) throw error;
       const encontradas = (data || [])
@@ -3297,7 +3344,31 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
               className="input-tc"
               style={{ flex: 1, margin: 0, backgroundColor: 'white' }}
               value={filtroSolicitante}
-              onChange={(e) => setFiltroSolicitante(e.target.value)}
+              onChange={async (e) => {
+                const val = e.target.value;
+                setFiltroSolicitante(val);
+                if (val !== 'Todos' && currentUser) {
+                  try {
+                    const { data, error } = await construirQueryRequisiciones()
+                      .eq('solicitante', val)
+                      .order('fecha_emision', { ascending: false })
+                      .order('id', { ascending: false })
+                      .limit(200);
+                    if (!error && data && data.length > 0) {
+                      const encontradas = data
+                        .filter(r => !r.correlativo_req?.startsWith('SYS-'))
+                        .map(mapearRequisicionBD);
+                      setHistorial(prev => {
+                        const ids = new Set(prev.map(r => r.id));
+                        const nuevas = encontradas.filter(n => !ids.has(n.id));
+                        return nuevas.length > 0 ? [...prev, ...nuevas] : prev;
+                      });
+                    }
+                  } catch (err) {
+                    console.error('Error cargando requisiciones del solicitante:', err.message);
+                  }
+                }
+              }}
             >
               <option value="Todos">Solicitante</option>
               {listaSubordinados.map(s => <option key={s} value={s}>{s}</option>)}
@@ -3751,7 +3822,39 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
             ))}
           </tbody>
         </table>
-        {!loading && historialFiltrado.length === 0 && <div style={{ textAlign: 'center', padding: '40px', color: 'var(--slate-400)' }}>No se encontraron registros con esos filtros.</div>}
+        {!loading && historialFiltrado.length === 0 && (
+          <div style={{ textAlign: 'center', padding: '40px', color: 'var(--slate-400)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+            <span>No se encontraron registros con esos filtros.</span>
+            {(filtroAprobacion !== 'Todos' || filtroDepto !== 'Todos' || filtroSolicitante !== 'Todos' || filtroCategoria !== 'Todos' || filtroCC !== 'Todos' || filtroStatusCompra !== 'Todos' || busqueda.trim() !== '' || fechaDesde !== '' || fechaHasta !== '') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFiltroAprobacion('Todos');
+                  setFiltroDepto('Todos');
+                  setFiltroSolicitante('Todos');
+                  setFiltroCategoria('Todos');
+                  setFiltroCC('Todos');
+                  setFiltroStatusCompra('Todos');
+                  setBusqueda('');
+                  setFechaDesde('');
+                  setFechaHasta('');
+                }}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#f8fafc',
+                  color: '#334155',
+                  fontWeight: '600',
+                  fontSize: '0.82rem',
+                  cursor: 'pointer'
+                }}
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+        )}
         {hayMasAntiguas && (
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', padding: '16px', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc' }}>
             <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600' }}>

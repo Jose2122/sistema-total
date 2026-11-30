@@ -3356,10 +3356,11 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
       return toast.error("Error: Las filas seleccionadas deben tener Centro de Costo, Clasificación, Categoría, Cantidad, Unidad y Descripción.");
     }
 
+    const nombreSolicitanteActual = `${currentUser?.nombre || ''} ${currentUser?.apellido && String(currentUser.apellido).toLowerCase() !== 'undefined' ? currentUser.apellido : ''}`.trim();
     setDataParaTicket({
       fecha: form.fecha,
       gerencia: form.gerencia,
-      solicitante: form.responsable,
+      solicitante: nombreSolicitanteActual || form.responsable,
       solicitud_ref: idDinamico,
       prioridad: form.prioridad || 'Normal',
       partidasSeleccionadas: seleccionados.map(imp => ({

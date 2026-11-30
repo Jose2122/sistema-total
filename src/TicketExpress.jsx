@@ -545,7 +545,7 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
         }
       }
 
-      const { data, error } = await query.order('fecha_emision', { ascending: false });
+      const { data, error } = await query.order('fecha_emision', { ascending: false }).limit(500);
       if (error) throw error;
       setHistorial(data || []);
     } catch (err) {
@@ -1556,6 +1556,7 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
                   id: '',
                   fecha: new Date().toISOString().split('T')[0],
                   gerente: currentUser?.nombre || '',
+                  solicitante: currentUser?.nombre || '',
                   departamento: currentUser?.departamento || '',
                   usuario_id: currentUser?.id || '',
                   partidas: [{

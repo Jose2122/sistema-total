@@ -969,19 +969,22 @@ const Proveedores = ({ currentUser }) => {
     setLoadingHistorial(true);
     setShowHistoryModal(true);
     try {
-      // 1. Requisiciones directas aprobadas
+      // 1. Requisiciones directas aprobadas (sin facturas_url TOAST y con límite)
       const { data: reqs, error: reqError } = await supabase
         .from('requisiciones')
-        .select('*')
-        .eq('estado_aprobacion', 'aprobado_final');
+        .select('id, correlativo_req, items, fecha_emision, solicitante, gerencia, centro_costo, total_bs, status_compra, estado_aprobacion')
+        .eq('estado_aprobacion', 'aprobado_final')
+        .order('fecha_emision', { ascending: false })
+        .limit(1000);
       
       if (reqError) console.warn("Error consultando requisiciones:", reqError);
 
       // 2. ÓRDENES DE COMPRA (ODCs) vinculadas al proveedor
       const { data: odcs, error: odcErr } = await supabase
         .from('ordenes_compra')
-        .select('*')
-        .order('created_at', { ascending: false });
+        .select('id, correlativo, proveedor_id, proveedor_rif, proveedor_nombre, created_at, fecha_emision, total_usd, total_bs, status, estado, moneda, items, detalles_pago, datos_pago')
+        .order('created_at', { ascending: false })
+        .limit(1000);
 
       if (odcErr) console.warn("Error consultando ordenes_compra:", odcErr);
 
@@ -1121,8 +1124,10 @@ const Proveedores = ({ currentUser }) => {
     try {
       const { data: reqs, error } = await supabase
         .from('requisiciones')
-        .select('*')
-        .eq('estado_aprobacion', 'aprobado_final');
+        .select('id, correlativo_req, items, fecha_emision, solicitante, gerencia')
+        .eq('estado_aprobacion', 'aprobado_final')
+        .order('fecha_emision', { ascending: false })
+        .limit(1000);
       
       if (error) throw error;
 
@@ -1170,17 +1175,22 @@ const Proveedores = ({ currentUser }) => {
 
     setLoadingReportes(true);
     try {
-      // 1. Obtener Requisiciones Aprobadas
+      // 1. Obtener Requisiciones Aprobadas (sin facturas_url TOAST)
       const { data: reqs, error: reqError } = await supabase
         .from('requisiciones')
-        .select('*')
-        .eq('estado_aprobacion', 'aprobado_final');
+        .select('id, correlativo_req, items, fecha_emision, solicitante, gerencia')
+        .eq('estado_aprobacion', 'aprobado_final')
+        .order('fecha_emision', { ascending: false })
+        .limit(1000);
       if (reqError) throw reqError;
 
       // 2. Obtener Tickets de Pago Pendientes
       const { data: tickets, error: ticketError } = await supabase
         .from('tickets_directos')
-        .select('*');
+        .select('*')
+        .not('status', 'in', '("PAGADO","RECHAZADO","ANULADO","COMPLETADO")')
+        .order('fecha_emision', { ascending: false })
+        .limit(500);
       if (ticketError) throw ticketError;
 
       // Filtrar los tickets activos pendientes (no completados, rechazados ni anulados)
