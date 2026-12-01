@@ -299,6 +299,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
   const [filtroStatusCompra, setFiltroStatusCompra] = useState('Todos');
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
+  const [filtroMes, setFiltroMes] = useState('');
   const [filtroSolicitante, setFiltroSolicitante] = useState('Todos');
   const [listaSubordinados, setListaSubordinados] = useState([]);
   const [listaGerencias, setListaGerencias] = useState([
@@ -604,6 +605,33 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
       }
     } catch (err) {
       toast.error('Error buscando en historial: ' + err.message);
+    } finally {
+      setBuscandoEnBD(false);
+    }
+  }, [currentUser, buscandoEnBD, construirQueryRequisiciones, mapearRequisicionBD]);
+
+  const cargarPorRangoFechasEnBD = useCallback(async (desde, hasta) => {
+    if (!currentUser || !desde || !hasta || buscandoEnBD) return;
+    setBuscandoEnBD(true);
+    try {
+      const { data, error } = await construirQueryRequisiciones()
+        .gte('fecha_emision', `${desde}T00:00:00`)
+        .lte('fecha_emision', `${hasta}T23:59:59.999`)
+        .order('fecha_emision', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      const encontradas = (data || [])
+        .filter(r => !r.correlativo_req?.startsWith('SYS-'))
+        .map(mapearRequisicionBD);
+      setHistorial(prev => {
+        const ids = new Set(prev.map(r => r.id));
+        const nuevas = encontradas.filter(n => !ids.has(n.id));
+        return nuevas.length > 0 ? [...prev, ...nuevas] : prev;
+      });
+      toast.success(`Se cargaron ${encontradas.length} requisición(es) del período seleccionado.`);
+    } catch (err) {
+      toast.error('Error cargando requisiciones del período: ' + err.message);
     } finally {
       setBuscandoEnBD(false);
     }
@@ -3279,14 +3307,16 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
 
         <div style={{
           display: 'flex',
-          gap: '15px',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '12px',
           backgroundColor: '#f8fafc',
           padding: '12px',
           borderRadius: '12px',
           border: '1px solid #e2e8f0'
         }}>
-          <div style={{ flex: 1, position: 'relative', display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <div style={{ flex: 1, position: 'relative' }}>
+          <div style={{ flex: '1.5 1 280px', minWidth: '250px', position: 'relative', display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div style={{ flex: 1, minWidth: '150px', position: 'relative' }}>
               <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}>🔍</span>
               <input
                 className="input-tc"
@@ -3303,6 +3333,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
                 disabled={buscandoEnBD}
                 title="Buscar directamente en todo el historial de la base de datos"
                 style={{
+                  flexShrink: 0,
                   padding: '8px 12px',
                   borderRadius: '8px',
                   border: '1px solid #0284c7',
@@ -3321,7 +3352,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
 
           <select
             className="input-tc"
-            style={{ flex: 1, margin: 0, backgroundColor: 'white' }}
+            style={{ flex: '1 1 140px', minWidth: '130px', margin: 0, backgroundColor: 'white' }}
             value={filtroDepto}
             onChange={(e) => setFiltroDepto(e.target.value)}
           >
@@ -3410,11 +3441,58 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
             <option value="COMPLETADO">COMPLETADO</option>
           </select>
 
-          <div style={{ display: 'flex', gap: '5px', alignItems: 'center', backgroundColor: 'white', padding: '0 10px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-            <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#64748b' }}>DEL:</span>
-            <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} style={{ border: 'none', fontSize: '12px', outline: 'none' }} />
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', backgroundColor: 'white', padding: '4px 10px', borderRadius: '10px', border: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#0369a1' }}>MES:</span>
+            <input
+              type="month"
+              value={filtroMes}
+              title="Cargar todas las requisiciones de un mes específico"
+              onChange={(e) => {
+                const val = e.target.value;
+                setFiltroMes(val);
+                if (!val) {
+                  setFechaDesde('');
+                  setFechaHasta('');
+                  return;
+                }
+                const [anio, mes] = val.split('-').map(Number);
+                const ultimoDia = new Date(anio, mes, 0).getDate();
+                const inicio = `${val}-01`;
+                const fin = `${val}-${String(ultimoDia).padStart(2, '0')}`;
+                setFechaDesde(inicio);
+                setFechaHasta(fin);
+                cargarPorRangoFechasEnBD(inicio, fin);
+              }}
+              style={{ border: 'none', fontSize: '12px', outline: 'none', color: '#0f172a', fontWeight: '600' }}
+            />
+            <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#64748b', marginLeft: '4px' }}>DEL:</span>
+            <input
+              type="date"
+              value={fechaDesde}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFiltroMes('');
+                setFechaDesde(val);
+                if (val && fechaHasta && val <= fechaHasta) {
+                  cargarPorRangoFechasEnBD(val, fechaHasta);
+                }
+              }}
+              style={{ border: 'none', fontSize: '12px', outline: 'none' }}
+            />
             <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#64748b' }}>AL:</span>
-            <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} style={{ border: 'none', fontSize: '12px', outline: 'none' }} />
+            <input
+              type="date"
+              value={fechaHasta}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFiltroMes('');
+                setFechaHasta(val);
+                if (fechaDesde && val && fechaDesde <= val) {
+                  cargarPorRangoFechasEnBD(fechaDesde, val);
+                }
+              }}
+              style={{ border: 'none', fontSize: '12px', outline: 'none' }}
+            />
           </div>
         </div>
       </div>
@@ -3838,6 +3916,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
                   setBusqueda('');
                   setFechaDesde('');
                   setFechaHasta('');
+                  setFiltroMes('');
                 }}
                 style={{
                   padding: '6px 14px',
