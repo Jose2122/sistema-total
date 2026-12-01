@@ -79,7 +79,16 @@ const Auth = () => {
     });
 
     if (error) {
-      toast.error("Credenciales incorrectas: " + error.message);
+      const msgLower = (error.message || '').toLowerCase();
+      let mensajeAmigable = "No se pudo iniciar sesión. Intenta nuevamente.";
+      if (msgLower.includes('invalid login credentials')) {
+        mensajeAmigable = "Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.";
+      } else if (msgLower.includes('email not confirmed')) {
+        mensajeAmigable = "Tu correo electrónico aún no ha sido confirmado.";
+      } else if (msgLower.includes('too many requests') || msgLower.includes('rate limit')) {
+        mensajeAmigable = "Demasiados intentos seguidos. Espera un momento antes de volver a intentar.";
+      }
+      toast.error(mensajeAmigable);
       await logAuthAttempt(loginData.email, false);
       setLoading(false);
       return;

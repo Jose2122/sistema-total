@@ -163,9 +163,15 @@ const ReportesMaestro = () => {
     // Módulo de Beneficiarios
     const [busquedaBenef, setBusquedaBenef] = useState('');
     const [debouncedBusqueda, setDebouncedBusqueda] = useState('');
+    const [gerenciaBenef, setGerenciaBenef] = useState('Todos');
+    const [solicitanteBenef, setSolicitanteBenef] = useState('Todos');
+    const [categoriaBenef, setCategoriaBenef] = useState('Todos');
     const [ccBenef, setCcBenef] = useState('Todos');
+    const [estatusBenef, setEstatusBenef] = useState('Todos');
+    const [mesBenef, setMesBenef] = useState('');
     const [fechaInicioBenef, setFechaInicioBenef] = useState('');
     const [fechaFinBenef, setFechaFinBenef] = useState('');
+    const [buscandoBenefBD, setBuscandoBenefBD] = useState(false);
     const [beneficiarioSeleccionado, setBeneficiarioSeleccionado] = useState(null);
 
     useEffect(() => {
@@ -304,6 +310,103 @@ const ReportesMaestro = () => {
         }
     }, []);
 
+    const mergearRegistrosBeneficiarios = useCallback((reqs = [], tickets = [], sols = [], parts = []) => {
+        setData(prev => {
+            const mergeById = (arrPrev, arrNew) => {
+                const map = new Map((arrPrev || []).map(x => [x.id, x]));
+                (arrNew || []).forEach(x => { if (x?.id && !map.has(x.id)) map.set(x.id, x); });
+                return Array.from(map.values());
+            };
+            return {
+                requisiciones: mergeById(prev.requisiciones, reqs),
+                tickets: mergeById(prev.tickets, tickets),
+                solicitudes: mergeById(prev.solicitudes, sols),
+                partidas: mergeById(prev.partidas, parts)
+            };
+        });
+    }, []);
+
+    const cargarBeneficiariosPorRangoEnBD = useCallback(async (desde, hasta) => {
+        if (!desde || !hasta || buscandoBenefBD) return;
+        setBuscandoBenefBD(true);
+        try {
+            const [resReq, resTk, resSol] = await Promise.all([
+                supabase
+                    .from('requisiciones')
+                    .select('id, correlativo_req, solicitante, gerencia, centro_costo, status_compra, estado_aprobacion, fecha_emision, items')
+                    .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
+                    .gte('fecha_emision', `${desde}T00:00:00`)
+                    .lte('fecha_emision', `${hasta}T23:59:59.999`)
+                    .order('fecha_emision', { ascending: false })
+                    .limit(1000),
+                supabase
+                    .from('tickets_directos')
+                    .select('id, codigo_control, gerente_nombre, departamento, centro_costo, status, fecha_emision, items')
+                    .gte('fecha_emision', `${desde}T00:00:00`)
+                    .lte('fecha_emision', `${hasta}T23:59:59.999`)
+                    .order('fecha_emision', { ascending: false })
+                    .limit(1000),
+                supabase
+                    .from('solicitudes_fondos')
+                    .select('id, gerencia_nombre, gerencia, responsable, solicitante, estado, status, fecha_operativa')
+                    .gte('fecha_operativa', desde)
+                    .lte('fecha_operativa', hasta)
+                    .limit(500)
+            ]);
+            const solIds = (resSol.data || []).map(s => s.id).filter(Boolean);
+            let partsData = [];
+            if (solIds.length > 0) {
+                const { data: pData } = await supabase
+                    .from('partidas_fondos')
+                    .select('id, solicitud_id, codigo_ticket, beneficiario, cantidad, pu_bs, pu_usd, centro_costo, categoria, descripcion, created_at')
+                    .in('solicitud_id', solIds)
+                    .limit(1500);
+                partsData = pData || [];
+            }
+            mergearRegistrosBeneficiarios(resReq.data || [], resTk.data || [], resSol.data || [], partsData);
+            const totalCargados = (resReq.data?.length || 0) + (resTk.data?.length || 0) + (resSol.data?.length || 0);
+            toast.success(`Se cargaron ${totalCargados} documento(s) del período seleccionado.`);
+        } catch (err) {
+            toast.error('Error cargando período: ' + err.message);
+        } finally {
+            setBuscandoBenefBD(false);
+        }
+    }, [buscandoBenefBD, mergearRegistrosBeneficiarios]);
+
+    const buscarBeneficiariosEnBD = useCallback(async (termino) => {
+        const q = (termino || '').trim();
+        if (q.length < 3 || buscandoBenefBD) return;
+        setBuscandoBenefBD(true);
+        try {
+            const [resReq, resTk] = await Promise.all([
+                supabase
+                    .from('requisiciones')
+                    .select('id, correlativo_req, solicitante, gerencia, centro_costo, status_compra, estado_aprobacion, fecha_emision, items')
+                    .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
+                    .or(`correlativo_req.ilike.%${q}%,solicitante.ilike.%${q}%,justificacion.ilike.%${q}%,centro_costo.ilike.%${q}%`)
+                    .order('fecha_emision', { ascending: false })
+                    .limit(200),
+                supabase
+                    .from('tickets_directos')
+                    .select('id, codigo_control, gerente_nombre, departamento, centro_costo, status, fecha_emision, items')
+                    .or(`codigo_control.ilike.%${q}%,gerente_nombre.ilike.%${q}%,centro_costo.ilike.%${q}%`)
+                    .order('fecha_emision', { ascending: false })
+                    .limit(200)
+            ]);
+            mergearRegistrosBeneficiarios(resReq.data || [], resTk.data || [], [], []);
+            const total = (resReq.data?.length || 0) + (resTk.data?.length || 0);
+            if (total === 0) {
+                toast('No se encontraron registros adicionales en el historial.', { icon: 'ℹ️' });
+            } else {
+                toast.success(`Se consultaron ${total} registro(s) adicionales en el historial.`);
+            }
+        } catch (err) {
+            toast.error('Error buscando en BD: ' + err.message);
+        } finally {
+            setBuscandoBenefBD(false);
+        }
+    }, [buscandoBenefBD, mergearRegistrosBeneficiarios]);
+
     const toggleAlmacenSubRow = async (requisicionId, itemIdx, historyIndex, valor) => {
         // 1. Actualización local
         setData(prev => {
@@ -432,6 +535,10 @@ const ReportesMaestro = () => {
                         beneficiario: nombreClean,
                         documento: doc,
                         centroCosto: req.centro_costo || 'N/A',
+                        gerencia: req.gerencia || 'N/A',
+                        solicitante: req.solicitante || 'N/A',
+                        categoria: item.categoria || item.cat || 'N/A',
+                        estatusCompra: req.status_compra || 'En Espera',
                         concepto: item.descripcion || item.desc || 'N/A',
                         monto: totalItem,
                         moneda: 'USD',
@@ -462,6 +569,10 @@ const ReportesMaestro = () => {
                     beneficiario: nombreClean,
                     documento: doc,
                     centroCosto: partida.centro_costo || 'N/A',
+                    gerencia: parentSol?.gerencia_nombre || parentSol?.gerencia || 'N/A',
+                    solicitante: parentSol?.responsable || parentSol?.solicitante || 'N/A',
+                    categoria: partida.categoria || 'N/A',
+                    estatusCompra: parentSol?.estado || parentSol?.status || 'Procesando',
                     concepto: partida.descripcion || 'N/A',
                     monto: totalItem,
                     moneda: moneda,
@@ -491,6 +602,10 @@ const ReportesMaestro = () => {
                         beneficiario: nombreClean,
                         documento: doc,
                         centroCosto: ticket.centro_costo || 'N/A',
+                        gerencia: ticket.departamento || 'N/A',
+                        solicitante: ticket.gerente_nombre || 'N/A',
+                        categoria: item.categoria || item.cat || 'N/A',
+                        estatusCompra: ticket.status || 'Emitido',
                         concepto: item.desc || item.descripcion || 'N/A',
                         monto: totalItem,
                         moneda: 'USD',
@@ -505,6 +620,14 @@ const ReportesMaestro = () => {
         return list;
     }, [data.requisiciones, data.partidas, data.solicitudes, data.tickets]);
 
+    const solicitantesBenef = useMemo(() => {
+        return [...new Set(beneficiariosList.map(r => r.solicitante).filter(s => s && s !== 'N/A'))].sort();
+    }, [beneficiariosList]);
+
+    const categoriasBenef = useMemo(() => {
+        return [...new Set(beneficiariosList.map(r => r.categoria).filter(c => c && c !== 'N/A'))].sort();
+    }, [beneficiariosList]);
+
     const beneficiariosFiltrados = useMemo(() => {
         return beneficiariosList.filter(row => {
             const term = debouncedBusqueda.toLowerCase().trim();
@@ -514,21 +637,25 @@ const ReportesMaestro = () => {
                     row.beneficiarioRaw.toLowerCase().includes(term) ||
                     row.ref.toLowerCase().includes(term) ||
                     row.documento.toLowerCase().includes(term) ||
-                    row.concepto.toLowerCase().includes(term);
+                    row.concepto.toLowerCase().includes(term) ||
+                    (row.solicitante || '').toLowerCase().includes(term);
             }
 
-            let matchCc = true;
-            if (ccBenef !== 'Todos') {
-                matchCc = row.centroCosto.toLowerCase().includes(ccBenef.toLowerCase());
-            }
+            const matchGerencia = gerenciaBenef === 'Todos' || row.gerencia === gerenciaBenef;
+            const matchSolicitante = solicitanteBenef === 'Todos' || row.solicitante === solicitanteBenef;
+            const matchCategoria = categoriaBenef === 'Todos' || row.categoria === categoriaBenef;
+            const matchCc = ccBenef === 'Todos' || row.centroCosto.toLowerCase().includes(ccBenef.toLowerCase());
+            const estRow = (row.estatusCompra || '').replace(/_/g, ' ').toUpperCase().trim();
+            const estFil = estatusBenef.replace(/_/g, ' ').toUpperCase().trim();
+            const matchEstatus = estatusBenef === 'Todos' || estRow === estFil;
 
             let matchDate = true;
             if (fechaInicioBenef && row.fecha && row.fecha < fechaInicioBenef) matchDate = false;
             if (fechaFinBenef && row.fecha && row.fecha > fechaFinBenef) matchDate = false;
 
-            return matchText && matchCc && matchDate;
+            return matchText && matchGerencia && matchSolicitante && matchCategoria && matchCc && matchEstatus && matchDate;
         }).sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-    }, [beneficiariosList, debouncedBusqueda, ccBenef, fechaInicioBenef, fechaFinBenef]);
+    }, [beneficiariosList, debouncedBusqueda, gerenciaBenef, solicitanteBenef, categoriaBenef, ccBenef, estatusBenef, fechaInicioBenef, fechaFinBenef]);
 
     const transaccionesBenefSeleccionado = useMemo(() => {
         if (!beneficiarioSeleccionado) return [];
@@ -2224,20 +2351,69 @@ const ReportesMaestro = () => {
 
             <div className="rm-filter-section-premium">
                 {activeTab === 'beneficiarios' ? (
-                    <div className="rm-filter-grid-layout main-filters" style={{ gridTemplateColumns: '2fr 1fr 1.5fr auto' }}>
-                        <div className="filter-item-premium">
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end' }}>
+                        <div className="filter-item-premium" style={{ flex: '1.5 1 280px', minWidth: '250px' }}>
                             <label className="filter-label-premium">Búsqueda Libre</label>
-                            <div className="search-input-wrapper">
-                                <input
-                                    type="text"
-                                    placeholder="Nombre Beneficiario, Cédula / RIF, N° Requisición..."
-                                    value={busquedaBenef}
-                                    onChange={e => setBusquedaBenef(e.target.value)}
-                                />
+                            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                <div className="search-input-wrapper" style={{ flex: 1, minWidth: '150px' }}>
+                                    <input
+                                        type="text"
+                                        placeholder="Beneficiario, Cédula/RIF, Solicitante o N° REQ..."
+                                        value={busquedaBenef}
+                                        onChange={e => setBusquedaBenef(e.target.value)}
+                                        style={{ width: '100%' }}
+                                    />
+                                </div>
+                                {busquedaBenef.trim().length >= 3 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => buscarBeneficiariosEnBD(busquedaBenef)}
+                                        disabled={buscandoBenefBD}
+                                        title="Buscar directamente en todo el historial de la base de datos"
+                                        style={{
+                                            flexShrink: 0,
+                                            padding: '8px 12px',
+                                            borderRadius: '8px',
+                                            border: '1px solid #0284c7',
+                                            backgroundColor: '#e0f2fe',
+                                            color: '#0369a1',
+                                            fontWeight: '700',
+                                            fontSize: '0.78rem',
+                                            whiteSpace: 'nowrap',
+                                            cursor: buscandoBenefBD ? 'wait' : 'pointer'
+                                        }}
+                                    >
+                                        {buscandoBenefBD ? 'Buscando...' : '🔎 Buscar en BD'}
+                                    </button>
+                                )}
                             </div>
                         </div>
 
-                        <div className="filter-item-premium">
+                        <div className="filter-item-premium" style={{ flex: '1 1 150px', minWidth: '140px' }}>
+                            <label className="filter-label-premium">Gerencia</label>
+                            <select value={gerenciaBenef} onChange={e => setGerenciaBenef(e.target.value)}>
+                                <option value="Todos">Gerencias</option>
+                                {listaGerencias.map(g => <option key={g} value={g}>{g}</option>)}
+                            </select>
+                        </div>
+
+                        <div className="filter-item-premium" style={{ flex: '1 1 150px', minWidth: '140px' }}>
+                            <label className="filter-label-premium">Solicitante</label>
+                            <select value={solicitanteBenef} onChange={e => setSolicitanteBenef(e.target.value)}>
+                                <option value="Todos">Solicitante</option>
+                                {solicitantesBenef.map(s => <option key={s} value={s}>{s}</option>)}
+                            </select>
+                        </div>
+
+                        <div className="filter-item-premium" style={{ flex: '1 1 150px', minWidth: '140px' }}>
+                            <label className="filter-label-premium">Categoría</label>
+                            <select value={categoriaBenef} onChange={e => setCategoriaBenef(e.target.value)}>
+                                <option value="Todos">Todas las Categorías</option>
+                                {categoriasBenef.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                        </div>
+
+                        <div className="filter-item-premium" style={{ flex: '1 1 150px', minWidth: '140px' }}>
                             <label className="filter-label-premium">Centro de Costo</label>
                             <select value={ccBenef} onChange={e => setCcBenef(e.target.value)}>
                                 <option value="Todos">Todos los Centros</option>
@@ -2245,11 +2421,73 @@ const ReportesMaestro = () => {
                             </select>
                         </div>
 
-                        <div className="filter-item-premium">
-                            <label className="filter-label-premium">Rango de Fechas</label>
-                            <div className="date-input-group">
-                                <input type="date" value={fechaInicioBenef} onChange={e => setFechaInicioBenef(e.target.value)} />
-                                <input type="date" value={fechaFinBenef} onChange={e => setFechaFinBenef(e.target.value)} />
+                        <div className="filter-item-premium" style={{ flex: '1 1 150px', minWidth: '140px' }}>
+                            <label className="filter-label-premium">Estatus</label>
+                            <select value={estatusBenef} onChange={e => setEstatusBenef(e.target.value)}>
+                                <option value="Todos">Estatus de Compra</option>
+                                <option value="EN ESPERA">EN ESPERA</option>
+                                <option value="EN PROCESO">EN PROCESO</option>
+                                <option value="PARCIAL">PARCIAL</option>
+                                <option value="COMPLETADO">COMPLETADO</option>
+                                <option value="EMITIDO">EMITIDO</option>
+                                <option value="PAGADO">PAGADO</option>
+                            </select>
+                        </div>
+
+                        <div className="filter-item-premium" style={{ flex: '1.3 1 280px', minWidth: '250px' }}>
+                            <label className="filter-label-premium">Mes o Rango de Fechas</label>
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', backgroundColor: 'white', padding: '5px 10px', borderRadius: '10px', border: '1px solid #cbd5e1', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#0369a1' }}>MES:</span>
+                                <input
+                                    type="month"
+                                    value={mesBenef}
+                                    title="Cargar directamente todo un mes desde la base de datos"
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setMesBenef(val);
+                                        if (!val) {
+                                            setFechaInicioBenef('');
+                                            setFechaFinBenef('');
+                                            return;
+                                        }
+                                        const [anio, mes] = val.split('-').map(Number);
+                                        const ultimoDia = new Date(anio, mes, 0).getDate();
+                                        const inicio = `${val}-01`;
+                                        const fin = `${val}-${String(ultimoDia).padStart(2, '0')}`;
+                                        setFechaInicioBenef(inicio);
+                                        setFechaFinBenef(fin);
+                                        cargarBeneficiariosPorRangoEnBD(inicio, fin);
+                                    }}
+                                    style={{ border: 'none', fontSize: '12px', outline: 'none', fontWeight: '600' }}
+                                />
+                                <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#64748b' }}>DEL:</span>
+                                <input
+                                    type="date"
+                                    value={fechaInicioBenef}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setMesBenef('');
+                                        setFechaInicioBenef(val);
+                                        if (val && fechaFinBenef && val <= fechaFinBenef) {
+                                            cargarBeneficiariosPorRangoEnBD(val, fechaFinBenef);
+                                        }
+                                    }}
+                                    style={{ border: 'none', fontSize: '12px', outline: 'none' }}
+                                />
+                                <span style={{ fontSize: '10px', fontWeight: 'bold', color: '#64748b' }}>AL:</span>
+                                <input
+                                    type="date"
+                                    value={fechaFinBenef}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setMesBenef('');
+                                        setFechaFinBenef(val);
+                                        if (fechaInicioBenef && val && fechaInicioBenef <= val) {
+                                            cargarBeneficiariosPorRangoEnBD(fechaInicioBenef, val);
+                                        }
+                                    }}
+                                    style={{ border: 'none', fontSize: '12px', outline: 'none' }}
+                                />
                             </div>
                         </div>
 
@@ -2259,7 +2497,12 @@ const ReportesMaestro = () => {
                                 style={{ padding: '8px 12px', fontSize: '0.8rem' }}
                                 onClick={() => {
                                     setBusquedaBenef('');
+                                    setGerenciaBenef('Todos');
+                                    setSolicitanteBenef('Todos');
+                                    setCategoriaBenef('Todos');
                                     setCcBenef('Todos');
+                                    setEstatusBenef('Todos');
+                                    setMesBenef('');
                                     setFechaInicioBenef('');
                                     setFechaFinBenef('');
                                 }}
