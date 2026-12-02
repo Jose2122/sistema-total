@@ -399,6 +399,7 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
   // --- ESTADO PARA FILTROS ---
   const [busqueda, setBusqueda] = useState("");
   const [filtroGerencia, setFiltroGerencia] = useState("Todos");
+  const [verTodasGerencias, setVerTodasGerencias] = useState(false);
   const [filtroMes, setFiltroMes] = useState("");
   const [filtroSemana, setFiltroSemana] = useState("");
   const [filtroStatus, setFiltroStatus] = useState("Todos");
@@ -773,11 +774,14 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
 
     console.log(`[VISIBILIDAD FONDOS] Usuario: ${userContext.correo} | Depto: ${userContext.departamento} | Rol: ${rolUpper} | Permiso Especial: ${tienePermisoDepto}`);
 
+    const esAccesoGlobalFondos = userContext.esAdminReal || rolUpper === 'GERENTE GENERAL' || rolUpper === 'ADMIN' || userContext.esPerlaDelgado || userContext.capacidades?.ver_solicitudes_global;
+    const aplicarSoloMiGerencia = esAccesoGlobalFondos && !verTodasGerencias && !!(userContext.departamento || '').trim();
+
     // REGLAS DE JERARQUÍA
-    if (!userContext.esAdminReal && rolUpper !== 'GERENTE GENERAL' && rolUpper !== 'ADMIN' && !userContext.esPerlaDelgado && !userContext.capacidades?.ver_solicitudes_global) {
-      const puedeVerDepto = tienePermisoDepto || ['GERENTE', 'COORDINADOR', 'ANALISTA', 'COMPRAS'].includes(rolUpper) || deptoUpper.includes('COMPRAS');
+    if (!esAccesoGlobalFondos || aplicarSoloMiGerencia) {
+      const puedeVerDepto = aplicarSoloMiGerencia || tienePermisoDepto || ['GERENTE', 'COORDINADOR', 'ANALISTA', 'COMPRAS'].includes(rolUpper) || deptoUpper.includes('COMPRAS');
       const misObras = userContext.obras_asignadas || [];
-      const esRestringidoObra = rolUpper.includes('PROYECTO') || (rolUpper.includes('ANALISTA') && misObras.length > 0);
+      const esRestringidoObra = !aplicarSoloMiGerencia && (rolUpper.includes('PROYECTO') || (rolUpper.includes('ANALISTA') && misObras.length > 0));
 
       if (esRestringidoObra) {
         // Lógica de visibilidad por OBRA (Proyecto/Analista asignado)
@@ -829,27 +833,29 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
         console.error("[DEBUG UUID] ERROR: Solicitudes contain invalid UUIDs as primary keys:", invalidIds);
       }
 
-      // --- FIX CRÍTICO: Fetch por BATCHES con límite explícito ---
-      // PostgREST tiene un límite por defecto de ~1000 filas. Con muchas solicitudes
-      // y partidas, la consulta se trunca silenciosamente, dejando solicitudes nuevas
-      // sin partidas asociadas → mostrando $0.00 en la tabla principal.
-      // Solución: dividir reqIds en lotes y usar .limit() explícito por lote.
-      const BATCH_SIZE = 30; // Máximo IDs por consulta (evita URLs demasiado largas)
-      let pagosData = [];
-      let pagosError = null;
+      // --- FIX CRÍTICO: Fetch por BATCHES en paralelo con límite explícito ---
+      const BATCH_SIZE = 50;
+      const batchPromises = [];
       for (let i = 0; i < reqIds.length; i += BATCH_SIZE) {
         const batch = reqIds.slice(i, i + BATCH_SIZE);
-        const { data: batchData, error: batchError } = await supabase
-          .from('partidas_fondos')
-          .select('solicitud_id, pu_bs, pu_usd, cantidad, pago_realizado, status, requisicion_id, ticket_id, codigo_ticket, descripcion, requisiciones(id, items, status_compra, estado_aprobacion)')
-          .in('solicitud_id', batch)
-          .limit(5000);
+        batchPromises.push(
+          supabase
+            .from('partidas_fondos')
+            .select('solicitud_id, pu_bs, pu_usd, cantidad, pago_realizado, status, requisicion_id, ticket_id, codigo_ticket, descripcion, requisiciones(id, items, status_compra, estado_aprobacion)')
+            .in('solicitud_id', batch)
+            .limit(5000)
+        );
+      }
+      const batchResults = await Promise.all(batchPromises);
+      let pagosData = [];
+      let pagosError = null;
+      batchResults.forEach(({ data: batchData, error: batchError }) => {
         if (batchError) {
           console.error("[ERRORES FONDOS] Error cargando partidas_fondos (batch):", batchError.message);
           pagosError = batchError;
         }
         if (batchData) pagosData = pagosData.concat(batchData);
-      }
+      });
       if (pagosError) {
         console.error("[ERRORES FONDOS] Error cargando partidas_fondos:", pagosError.message);
       }
@@ -857,49 +863,47 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
       console.log("[VISIBILIDAD FONDOS] cargarTodo debug:", {
         email: userContext?.correo,
         role: userContext?.rol,
+        verTodasGerencias,
         solicitudesLoaded: dataHist.length,
         partidasLoaded: pagosData?.length || 0,
         error: pagosError?.message || null
       });
 
-      // Obtener Tickets directos involucrados en estas solicitudes
+      // Obtener Tickets directos y Requisiciones por origen en paralelo
       const ticketIds = [...new Set((pagosData || []).map(p => p.ticket_id).filter(Boolean))];
       const ticketCodigos = [...new Set((pagosData || []).map(p => p.codigo_ticket).filter(c => c && c.startsWith('TP-')))];
       const invalidTicketIds = ticketIds.filter(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
       if (invalidTicketIds.length > 0) {
         console.error("[DEBUG TICKET ID] ERROR: ticketIds contain invalid UUIDs:", invalidTicketIds);
       }
-      let ticketsInvolucrados = [];
-      if (ticketIds.length > 0 || ticketCodigos.length > 0) {
-        try {
-          let query = supabase.from('tickets_directos').select('*');
-          if (ticketIds.length > 0 && ticketCodigos.length > 0) {
-            query = query.or(`id.in.(${ticketIds.join(',')}),codigo_control.in.(${ticketCodigos.map(c => `"${c}"`).join(',')})`);
-          } else if (ticketIds.length > 0) {
-            query = query.in('id', ticketIds);
-          } else {
-            query = query.in('codigo_control', ticketCodigos);
-          }
-          const { data: tData } = await query.limit(5000);
-          if (tData) ticketsInvolucrados = tData;
-        } catch (e) {
-          console.error("Error fetching tickets in fetchHistorial:", e);
-        }
-      }
 
-      let requisicionesPorOrigen = [];
-      try {
-        const { data: reqsData } = await supabase
-          .from('requisiciones')
-          .select('id, correlativo_req, origen, estado_aprobacion, status_compra, total_bs, items')
-          .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
-          .gte('created_at', fechaLimiteStr)
-          .ilike('origen', 'REF:%')
-          .limit(500);
-        if (reqsData) requisicionesPorOrigen = reqsData;
-      } catch (e) {
-        console.error("Error fetching requisiciones por origen:", e);
-      }
+      const ticketsPromise = (ticketIds.length > 0 || ticketCodigos.length > 0)
+        ? (() => {
+            let qTk = supabase
+              .from('tickets_directos')
+              .select('id, codigo_control, status, total_usd, items, fecha_emision, departamento, gerente_nombre, centro_costo');
+            if (ticketIds.length > 0 && ticketCodigos.length > 0) {
+              qTk = qTk.or(`id.in.(${ticketIds.join(',')}),codigo_control.in.(${ticketCodigos.map(c => `"${c}"`).join(',')})`);
+            } else if (ticketIds.length > 0) {
+              qTk = qTk.in('id', ticketIds);
+            } else {
+              qTk = qTk.in('codigo_control', ticketCodigos);
+            }
+            return qTk.limit(5000);
+          })()
+        : Promise.resolve({ data: [] });
+
+      const reqsOrigenPromise = supabase
+        .from('requisiciones')
+        .select('id, correlativo_req, origen, estado_aprobacion, status_compra, total_bs, items')
+        .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
+        .gte('created_at', fechaLimiteStr)
+        .ilike('origen', 'REF:%')
+        .limit(500);
+
+      const [resTk, resReqsOrigen] = await Promise.all([ticketsPromise, reqsOrigenPromise]);
+      const ticketsInvolucrados = resTk?.data || [];
+      const requisicionesPorOrigen = resReqsOrigen?.data || [];
 
       const historialMapeado = dataHist.map(h => {
         const misPartidas = (pagosData || []).filter(p => {
@@ -1194,7 +1198,7 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
     }
 
     setLoading(false);
-  }, [currentUser, centrosCosto.length, gerentesDisponibles.length]);
+  }, [currentUser, centrosCosto.length, gerentesDisponibles.length, verTodasGerencias]);
 
   // --- EFECTO DE CARGA INICIAL CON SUSCRIPCIÓN EN TIEMPO REAL (CON DEBOUNCE Y CLEANUP) ---
   useEffect(() => {
@@ -1205,7 +1209,7 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
         cargarTodo();
-      }, 1500);
+      }, 5000);
     };
 
     const channel = supabase
@@ -3840,6 +3844,36 @@ const StockSmartTotalClean = ({ currentUserProp, session: sessionProp }) => {
           alignItems: 'center',
           flexWrap: 'wrap'
         }}>
+          {(currentUser?.esAdminReal || ['GERENTE GENERAL', 'ADMIN'].includes((currentUser?.rol || '').toUpperCase()) || currentUser?.esPerlaDelgado || currentUser?.capacidades?.ver_solicitudes_global) && (
+            <button
+              type="button"
+              onClick={() => {
+                setVerTodasGerencias(prev => {
+                  const next = !prev;
+                  if (next) setFiltroGerencia("Todos");
+                  return next;
+                });
+              }}
+              disabled={loading}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '20px',
+                border: '1.5px solid #0284c7',
+                backgroundColor: verTodasGerencias ? '#0284c7' : '#e0f2fe',
+                color: verTodasGerencias ? 'white' : '#0369a1',
+                fontSize: '12px',
+                fontWeight: '700',
+                cursor: loading ? 'wait' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                order: 99,
+                marginLeft: 'auto'
+              }}
+            >
+              {verTodasGerencias ? '🏢 Solo mi gerencia' : '🌐 Ver todas las gerencias'}
+            </button>
+          )}
           <button
             onClick={() => setQuickFilter("Todos")}
             style={{
