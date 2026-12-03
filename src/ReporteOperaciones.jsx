@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from './supabaseClient';
+import { filtrarHistorialComprasSinDuplicados } from './utils/historialComprasUtils';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     BarChart3,
@@ -373,8 +374,7 @@ const ReporteOperaciones = ({ currentUser }) => {
             const items = Array.isArray(r.items) ? r.items : [];
             items.forEach(item => {
                 if (item.anulado) return;
-                const historial = Array.isArray(item.historial_compras) ? item.historial_compras : [];
-                historial.filter(h => h.tipo !== 'JUSTIFICACION' && h.tipo !== 'ANULACION').forEach((h, hIdx) => {
+                filtrarHistorialComprasSinDuplicados(item).forEach((h, hIdx) => {
                     const rowDate = h.fecha ? h.fecha.split('T')[0] : '';
                     const monedaPago = parseMonedaPago(h.metodo_pago);
                     rows.push({

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from './supabaseClient';
 import toast from 'react-hot-toast';
+import { filtrarHistorialComprasSinDuplicados } from './utils/historialComprasUtils';
 // eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -333,7 +334,7 @@ const ReportesMaestro = () => {
             const [resReq, resTk, resSol] = await Promise.all([
                 supabase
                     .from('requisiciones')
-                    .select('id, correlativo_req, solicitante, gerencia, centro_costo, status_compra, estado_aprobacion, fecha_emision, items')
+                    .select('id, correlativo_req, solicitante, gerencia, centro_costo, status_compra, estado_aprobacion, fecha_emision, justificacion, items')
                     .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
                     .gte('fecha_emision', `${desde}T00:00:00`)
                     .lte('fecha_emision', `${hasta}T23:59:59.999`)
@@ -341,14 +342,14 @@ const ReportesMaestro = () => {
                     .limit(1000),
                 supabase
                     .from('tickets_directos')
-                    .select('id, codigo_control, gerente_nombre, departamento, centro_costo, status, fecha_emision, items')
+                    .select('id, codigo_control, gerente_nombre, departamento, centro_costo, status, fecha_emision, justificacion, items')
                     .gte('fecha_emision', `${desde}T00:00:00`)
                     .lte('fecha_emision', `${hasta}T23:59:59.999`)
                     .order('fecha_emision', { ascending: false })
                     .limit(1000),
                 supabase
                     .from('solicitudes_fondos')
-                    .select('id, gerencia_nombre, gerencia, responsable, solicitante, estado, status, fecha_operativa')
+                    .select('id, gerencia_nombre, responsable_nombre, estado, fecha_operativa, codigo_control')
                     .gte('fecha_operativa', desde)
                     .lte('fecha_operativa', hasta)
                     .limit(500)
@@ -358,14 +359,21 @@ const ReportesMaestro = () => {
             if (solIds.length > 0) {
                 const { data: pData } = await supabase
                     .from('partidas_fondos')
-                    .select('id, solicitud_id, codigo_ticket, beneficiario, cantidad, pu_bs, pu_usd, centro_costo, categoria, descripcion, created_at')
+                    .select('id, solicitud_id, codigo_ticket, beneficiario, cantidad, pu_bs, pu_usd, centro_costo, categoria, descripcion, status')
                     .in('solicitud_id', solIds)
                     .limit(1500);
                 partsData = pData || [];
             }
             mergearRegistrosBeneficiarios(resReq.data || [], resTk.data || [], resSol.data || [], partsData);
-            const totalCargados = (resReq.data?.length || 0) + (resTk.data?.length || 0) + (resSol.data?.length || 0);
-            toast.success(`Se cargaron ${totalCargados} documento(s) del período seleccionado.`);
+            const benefEnReqs = (resReq.data || []).reduce((acc, r) => acc + (Array.isArray(r.items) ? r.items.filter(it => it?.beneficiario || it?.ben).length : 0), 0);
+            const benefEnTk = (resTk.data || []).reduce((acc, t) => acc + (Array.isArray(t.items) ? t.items.filter(it => it?.beneficiario || it?.ben).length : 0), 0);
+            const benefEnParts = partsData.filter(p => p?.beneficiario).length;
+            const totalBenef = benefEnReqs + benefEnTk + benefEnParts;
+            if (totalBenef === 0) {
+                toast('Se consultó el período, pero no hay registros con beneficiario asignado.', { icon: 'ℹ️' });
+            } else {
+                toast.success(`Se cargaron ${totalBenef} registro(s) con beneficiario del período seleccionado.`);
+            }
         } catch (err) {
             toast.error('Error cargando período: ' + err.message);
         } finally {
@@ -378,7 +386,7 @@ const ReportesMaestro = () => {
         if (q.length < 3 || buscandoBenefBD) return;
         setBuscandoBenefBD(true);
         try {
-            const [resReq, resTk] = await Promise.all([
+            const [resReq, resTk, resParts] = await Promise.all([
                 supabase
                     .from('requisiciones')
                     .select('id, correlativo_req, solicitante, gerencia, centro_costo, status_compra, estado_aprobacion, fecha_emision, items')
@@ -391,21 +399,57 @@ const ReportesMaestro = () => {
                     .select('id, codigo_control, gerente_nombre, departamento, centro_costo, status, fecha_emision, items')
                     .or(`codigo_control.ilike.%${q}%,gerente_nombre.ilike.%${q}%,centro_costo.ilike.%${q}%`)
                     .order('fecha_emision', { ascending: false })
-                    .limit(200)
+                    .limit(200),
+                supabase
+                    .from('partidas_fondos')
+                    .select('id, solicitud_id, codigo_ticket, beneficiario, cantidad, pu_bs, pu_usd, centro_costo, categoria, descripcion, status')
+                    .or(`beneficiario.ilike.%${q}%,codigo_ticket.ilike.%${q}%,descripcion.ilike.%${q}%,centro_costo.ilike.%${q}%`)
+                    .limit(500)
             ]);
-            mergearRegistrosBeneficiarios(resReq.data || [], resTk.data || [], [], []);
-            const total = (resReq.data?.length || 0) + (resTk.data?.length || 0);
-            if (total === 0) {
-                toast('No se encontraron registros adicionales en el historial.', { icon: 'ℹ️' });
+            const solIds = [...new Set((resParts.data || []).map(p => p.solicitud_id).filter(Boolean))];
+            let solsData = [];
+            if (solIds.length > 0) {
+                const { data: sData } = await supabase
+                    .from('solicitudes_fondos')
+                    .select('id, gerencia_nombre, responsable_nombre, estado, fecha_operativa, codigo_control')
+                    .in('id', solIds)
+                    .limit(500);
+                solsData = sData || [];
+            }
+            mergearRegistrosBeneficiarios(resReq.data || [], resTk.data || [], solsData, resParts.data || []);
+            const qLower = q.toLowerCase();
+            const coincideItem = (doc, it, refDoc, solDoc) => {
+                const ben = (it?.beneficiario || it?.ben || '').toLowerCase();
+                if (!ben) return false;
+                const desc = (it?.descripcion || it?.desc || '').toLowerCase();
+                const just = (doc?.justificacion || '').toLowerCase();
+                const cc = (doc?.centro_costo || '').toLowerCase();
+                return ben.includes(qLower) || desc.includes(qLower) || (refDoc || '').toLowerCase().includes(qLower) || (solDoc || '').toLowerCase().includes(qLower) || just.includes(qLower) || cc.includes(qLower);
+            };
+            const benefEnReqs = (resReq.data || []).reduce((acc, r) => acc + (Array.isArray(r.items) ? r.items.filter(it => coincideItem(r, it, r.correlativo_req, r.solicitante)).length : 0), 0);
+            const benefEnTk = (resTk.data || []).reduce((acc, t) => acc + (Array.isArray(t.items) ? t.items.filter(it => coincideItem(t, it, t.codigo_control, t.gerente_nombre)).length : 0), 0);
+            const benefEnParts = (resParts.data || []).filter(p => {
+                const ben = (p?.beneficiario || '').toLowerCase();
+                if (!ben) return false;
+                return ben.includes(qLower) || (p?.codigo_ticket || '').toLowerCase().includes(qLower) || (p?.descripcion || '').toLowerCase().includes(qLower) || (p?.centro_costo || '').toLowerCase().includes(qLower);
+            }).length;
+            const totalBenef = benefEnReqs + benefEnTk + benefEnParts;
+            if (totalBenef === 0) {
+                toast(`No se encontraron registros con beneficiario que coincidan con "${q}" en el historial.`, { icon: 'ℹ️' });
             } else {
-                toast.success(`Se consultaron ${total} registro(s) adicionales en el historial.`);
+                if (mesBenef || fechaInicioBenef || fechaFinBenef) {
+                    setMesBenef('');
+                    setFechaInicioBenef('');
+                    setFechaFinBenef('');
+                }
+                toast.success(`Se encontraron ${totalBenef} registro(s) para "${q}" en todo el historial.`);
             }
         } catch (err) {
             toast.error('Error buscando en BD: ' + err.message);
         } finally {
             setBuscandoBenefBD(false);
         }
-    }, [buscandoBenefBD, mergearRegistrosBeneficiarios]);
+    }, [buscandoBenefBD, mergearRegistrosBeneficiarios, mesBenef, fechaInicioBenef, fechaFinBenef]);
 
     const toggleAlmacenSubRow = async (requisicionId, itemIdx, historyIndex, valor) => {
         // 1. Actualización local
@@ -570,9 +614,9 @@ const ReportesMaestro = () => {
                     documento: doc,
                     centroCosto: partida.centro_costo || 'N/A',
                     gerencia: parentSol?.gerencia_nombre || parentSol?.gerencia || 'N/A',
-                    solicitante: parentSol?.responsable || parentSol?.solicitante || 'N/A',
+                    solicitante: parentSol?.responsable_nombre || parentSol?.responsable || parentSol?.solicitante || 'N/A',
                     categoria: partida.categoria || 'N/A',
-                    estatusCompra: parentSol?.estado || parentSol?.status || 'Procesando',
+                    estatusCompra: parentSol?.estado || parentSol?.status || partida.status || 'Procesando',
                     concepto: partida.descripcion || 'N/A',
                     monto: totalItem,
                     moneda: moneda,
@@ -638,7 +682,8 @@ const ReportesMaestro = () => {
                     row.ref.toLowerCase().includes(term) ||
                     row.documento.toLowerCase().includes(term) ||
                     row.concepto.toLowerCase().includes(term) ||
-                    (row.solicitante || '').toLowerCase().includes(term);
+                    (row.solicitante || '').toLowerCase().includes(term) ||
+                    (row.record?.justificacion || '').toLowerCase().includes(term);
             }
 
             const matchGerencia = gerenciaBenef === 'Todos' || row.gerencia === gerenciaBenef;
@@ -764,8 +809,7 @@ const ReportesMaestro = () => {
             const items = Array.isArray(r.items) ? r.items : [];
             items.forEach(item => {
                 if (item.anulado) return;
-                const historial = Array.isArray(item.historial_compras) ? item.historial_compras : [];
-                historial.filter(h => h.tipo !== 'JUSTIFICACION' && h.tipo !== 'ANULACION').forEach((h, hIdx) => {
+                filtrarHistorialComprasSinDuplicados(item).forEach((h, hIdx) => {
                     const rowDate = h.fecha ? h.fecha.split('T')[0] : '';
                     const monedaPago = parseMonedaPago(h.metodo_pago);
                     rows.push({
@@ -1818,8 +1862,7 @@ const ReportesMaestro = () => {
                 const items = Array.isArray(r.items) ? r.items : [];
                 items.forEach(item => {
                     if (item.anulado) return;
-                    const historial = Array.isArray(item.historial_compras) ? item.historial_compras : [];
-                    historial.filter(h => h.tipo !== 'JUSTIFICACION' && h.tipo !== 'ANULACION').forEach((h, hIdx) => {
+                    filtrarHistorialComprasSinDuplicados(item).forEach((h, hIdx) => {
                         const rowDate = h.fecha ? h.fecha.split('T')[0] : '';
                         const monedaPago = parseMonedaPago(h.metodo_pago);
                         rows.push({
@@ -3129,8 +3172,32 @@ const ReportesMaestro = () => {
                                         </tbody>
                                     </table>
                                     {beneficiariosFiltrados.length === 0 && (
-                                        <div style={{ padding: '60px', textAlign: 'center', color: '#94a3b8' }}>
-                                            No se encontraron beneficiarios con los criterios seleccionados.
+                                        <div style={{ padding: '60px', textAlign: 'center', color: '#94a3b8', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                                            <span>
+                                                {busquedaBenef.trim()
+                                                    ? `No se encontraron beneficiarios para "${busquedaBenef.trim()}" con los filtros actuales.`
+                                                    : 'No se encontraron beneficiarios con los criterios seleccionados.'}
+                                            </span>
+                                            {(busquedaBenef.trim() !== '' || gerenciaBenef !== 'Todos' || solicitanteBenef !== 'Todos' || categoriaBenef !== 'Todos' || ccBenef !== 'Todos' || estatusBenef !== 'Todos' || fechaInicioBenef !== '' || fechaFinBenef !== '') && (
+                                                <button
+                                                    type="button"
+                                                    className="rm-btn rm-btn-outline"
+                                                    style={{ padding: '6px 14px', fontSize: '0.8rem' }}
+                                                    onClick={() => {
+                                                        setBusquedaBenef('');
+                                                        setGerenciaBenef('Todos');
+                                                        setSolicitanteBenef('Todos');
+                                                        setCategoriaBenef('Todos');
+                                                        setCcBenef('Todos');
+                                                        setEstatusBenef('Todos');
+                                                        setMesBenef('');
+                                                        setFechaInicioBenef('');
+                                                        setFechaFinBenef('');
+                                                    }}
+                                                >
+                                                    Limpiar filtros
+                                                </button>
+                                            )}
                                         </div>
                                     )}
                                 </div>
