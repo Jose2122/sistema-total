@@ -28,9 +28,15 @@ const parsearJsonSeguro = (val) => {
   }
 };
 
+const ODC_PAGE_SIZE = 200;
+
 const OrdenesCompra = ({ currentUser }) => {
   const [ordenes, setOrdenes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [hayMasOrdenes, setHayMasOrdenes] = useState(false);
+  const [cargandoMasOrdenes, setCargandoMasOrdenes] = useState(false);
+  const provMapRef = useRef({});
+  const reqMapRef = useRef({});
   const [tabFiltro, setTabFiltro] = useState('todas'); // 'todas' | 'contado' | 'credito' | 'por_vencer' | 'calendario'
   const [busqueda, setBusqueda] = useState('');
   
@@ -269,13 +275,14 @@ const OrdenesCompra = ({ currentUser }) => {
           }
           return chunkItems || [];
         })(),
-        // Órdenes de compra principales
+        // Órdenes de compra principales (paginadas en bloques de 200 para proteger Disk IO)
         (async () => {
           const { data: chunk, error } = await supabase
             .from('ordenes_compra')
             .select('*')
             .order('created_at', { ascending: false })
-            .limit(500);
+            .order('id', { ascending: false })
+            .range(0, ODC_PAGE_SIZE - 1);
           if (error) throw error;
           return chunk || [];
         })(),
@@ -325,6 +332,9 @@ const OrdenesCompra = ({ currentUser }) => {
         }
       });
 
+      provMapRef.current = provMap;
+      reqMapRef.current = reqMap;
+
       const odcItemsMap = {};
       (itemsOdcData || []).forEach(it => {
         if (it.orden_compra_id) {
@@ -334,7 +344,20 @@ const OrdenesCompra = ({ currentUser }) => {
         }
       });
 
-      const mapeadas = (odcData || []).map(o => {
+      setHayMasOrdenes((odcData || []).length === ODC_PAGE_SIZE);
+      const mapeadas = mapearOrdenesBatch(odcData || [], provMap, reqMap, odcItemsMap);
+      setOrdenes(mapeadas);
+    } catch (err) {
+      console.error("Error al cargar órdenes de compra:", err);
+      toast.error(`Error al cargar Órdenes de Compra: ${err.message || 'Error en consulta'}`);
+    } finally {
+      setLoading(false);
+      isCargandoOrdenesRef.current = false;
+    }
+  };
+
+  const mapearOrdenesBatch = (odcData, provMap, reqMap, odcItemsMap) => {
+    return (odcData || []).map(o => {
         const prov = provMap[String(o.proveedor_id)];
         const cleanReqId = o.requisicion_id ? String(o.requisicion_id).trim() : '';
         const numOnlyReqId = cleanReqId.replace(/^REQ-?/i, '').trim();
@@ -525,13 +548,66 @@ const OrdenesCompra = ({ currentUser }) => {
           carlos_firma_digital_activa: Boolean(o.carlos_firma_digital_activa)
         };
       });
-      setOrdenes(mapeadas);
+  };
+
+  const cargarMasOrdenes = async () => {
+    if (cargandoMasOrdenes) return;
+    setCargandoMasOrdenes(true);
+    try {
+      const from = ordenes.length;
+      const { data: chunk, error } = await supabase
+        .from('ordenes_compra')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + ODC_PAGE_SIZE - 1);
+      if (error) throw error;
+
+      const nuevasRaw = chunk || [];
+      setHayMasOrdenes(nuevasRaw.length === ODC_PAGE_SIZE);
+
+      if (nuevasRaw.length === 0) {
+        toast('No hay más órdenes de compra antiguas para cargar.', { icon: 'ℹ️' });
+        return;
+      }
+
+      // Cargar ítems solo para este bloque de ODC en lotes seguros de 150 IDs
+      const odcIds = nuevasRaw.map(o => o.id).filter(Boolean);
+      const odcItemsMap = {};
+      for (let i = 0; i < odcIds.length; i += 150) {
+        const batchIds = odcIds.slice(i, i + 150);
+        const { data: itemsBatch } = await supabase
+          .from('ordenes_compra_items')
+          .select('id, orden_compra_id, item_numero, descripcion, cantidad, unidad, precio_unitario, subtotal, total_fila')
+          .in('orden_compra_id', batchIds);
+        (itemsBatch || []).forEach(it => {
+          if (it.orden_compra_id) {
+            const key = String(it.orden_compra_id);
+            if (!odcItemsMap[key]) odcItemsMap[key] = [];
+            odcItemsMap[key].push(it);
+          }
+        });
+      }
+
+      const mapeadasNuevas = mapearOrdenesBatch(nuevasRaw, provMapRef.current, reqMapRef.current, odcItemsMap);
+      let agregadas = 0;
+      setOrdenes(prev => {
+        const idsExistentes = new Set(prev.map(x => String(x.id)));
+        const unicas = mapeadasNuevas.filter(x => !idsExistentes.has(String(x.id)));
+        agregadas = unicas.length;
+        return [...prev, ...unicas];
+      });
+
+      if (agregadas > 0) {
+        toast.success(`Se cargaron ${agregadas} órdenes de compra más antiguas.`);
+      } else {
+        toast('No se encontraron órdenes nuevas en este bloque.', { icon: 'ℹ️' });
+      }
     } catch (err) {
-      console.error("Error al cargar órdenes de compra:", err);
-      toast.error(`Error al cargar Órdenes de Compra: ${err.message || 'Error en consulta'}`);
+      console.error('Error al cargar más órdenes de compra:', err);
+      toast.error(`Error al cargar más órdenes: ${err.message || 'Error en consulta'}`);
     } finally {
-      setLoading(false);
-      isCargandoOrdenesRef.current = false;
+      setCargandoMasOrdenes(false);
     }
   };
 
@@ -3874,6 +3950,30 @@ const OrdenesCompra = ({ currentUser }) => {
               })}
             </tbody>
           </table>
+        )}
+        {hayMasOrdenes && (
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', padding: '16px', borderTop: '1px solid #e2e8f0', backgroundColor: '#f8fafc', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600' }}>
+              Mostrando {ordenes.length} órdenes de compra más recientes
+            </span>
+            <button
+              type="button"
+              onClick={cargarMasOrdenes}
+              disabled={cargandoMasOrdenes}
+              style={{
+                padding: '8px 18px',
+                borderRadius: '8px',
+                border: '1px solid #0284c7',
+                backgroundColor: '#e0f2fe',
+                color: '#0369a1',
+                fontWeight: '700',
+                fontSize: '0.84rem',
+                cursor: cargandoMasOrdenes ? 'wait' : 'pointer'
+              }}
+            >
+              {cargandoMasOrdenes ? 'Cargando anteriores...' : `📂 Cargar ${ODC_PAGE_SIZE} órdenes de compra más antiguas`}
+            </button>
+          </div>
         )}
       </div>
 
