@@ -133,7 +133,12 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
     { id: 'atributos', label: 'Atributos' },
     { id: 'liquidacion', label: 'Cuentas por Pagar (Procura)' },
     { id: 'administracion', label: 'Administración' },
-    { id: 'admin_analytics', label: 'Telemetría de Desarrollo' }
+    { id: 'admin_analytics', label: 'Telemetría de Desarrollo' },
+    { id: 'it_dashboard', label: 'IT — Panel Ejecutivo' },
+    { id: 'it_inventario', label: 'IT — Inventario de Activos' },
+    { id: 'it_mantenimiento', label: 'IT — Mantenimientos Preventivos' },
+    { id: 'it_documentos', label: 'IT — Actas y Etiquetas' },
+    { id: 'it_bitacora', label: 'IT — Bitácora e Importación' }
   ];
 
   const ADMIN_EMAIL = 'jcontreras.totalclean@gmail.com';
