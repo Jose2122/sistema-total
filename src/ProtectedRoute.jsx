@@ -18,8 +18,15 @@ const ProtectedRoute = ({ children, allowedRoles, session: sessionProp }) => {
     }
   }, [session, usuario, fetchUser]);
 
-  // 1. Si explícitamente no hay sesión
+  // 1. Si explícitamente no hay sesión, guardar ruta destino (ej. QR de activo IT) para volver tras login
   if (sessionProp === null && !storeSession) {
+    try {
+      if (location.pathname && location.pathname !== '/') {
+        sessionStorage.setItem('sitc_redirect_after_login', `${location.pathname}${location.search || ''}`);
+      }
+    } catch {
+      // ignore storage errors
+    }
     return <Navigate to="/" state={{ from: location }} replace />;
   }
 

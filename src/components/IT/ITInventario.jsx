@@ -8,9 +8,12 @@ import {
   Wifi,
   Zap,
   Camera,
+  Smartphone,
+  Cable,
   ArchiveX,
   Search,
   Plus,
+  Minus,
   LayoutGrid,
   Table2,
   Eye,
@@ -23,8 +26,14 @@ import {
   Pencil,
   AlertOctagon,
 } from 'lucide-react';
-import { calcularSemaforoMtto, calcularAlertaBateriaUPS, formatearFecha } from '../../constants/itConstants';
-import { registrarMantenimiento } from '../../services/itService';
+import {
+  calcularSemaforoMtto,
+  calcularAlertaBateriaUPS,
+  formatearFecha,
+  ACCESORIO_LABEL_MAP,
+  SUCURSALES_IT,
+} from '../../constants/itConstants';
+import { registrarMantenimiento, ajustarStockConsumible } from '../../services/itService';
 import ITActivoFormModal from './ITActivoFormModal';
 import ITReasignarModal from './ITReasignarModal';
 import ITBajaModal from './ITBajaModal';
@@ -34,13 +43,26 @@ const CATEGORIAS = [
   { id: 'equipos_computo', label: 'Cómputo', icon: Laptop, dataKey: 'equipos' },
   { id: 'monitores', label: 'Monitores', icon: Monitor, dataKey: 'monitores' },
   { id: 'impresoras', label: 'Impresoras', icon: Printer, dataKey: 'impresoras' },
-  { id: 'red_infraestructura', label: 'Red', icon: Wifi, dataKey: 'redInfra' },
+  { id: 'red_infraestructura', label: 'Red y Servidores', icon: Wifi, dataKey: 'redInfra' },
   { id: 'energia_ups', label: 'Energía / UPS', icon: Zap, dataKey: 'energiaUps' },
-  { id: 'camaras_cctv', label: 'Cámaras / CCTV', icon: Camera, dataKey: 'camaras' },
+  { id: 'camaras_cctv', label: 'Seguridad / CCTV', icon: Camera, dataKey: 'camaras' },
+  { id: 'accesorios_movilidad', label: 'Movilidad y Acc.', icon: Smartphone, dataKey: 'accesorios' },
+  { id: 'stock_consumibles_it', label: 'Cables / Stock', icon: Cable, dataKey: 'stockConsumibles' },
   { id: 'equipos_inactivos', label: 'Inactivos', icon: ArchiveX, dataKey: 'inactivos' },
 ];
 
-export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRapido, onReload, onGenerarActa }) {
+export default function ITInventario({
+  data,
+  allData,
+  allEquipos,
+  directorio,
+  ejecutadoPor,
+  filtroRapido,
+  activoDeepLink,
+  onDeepLinkHandled,
+  onReload,
+  onGenerarActa,
+}) {
   const [catActiva, setCatActiva] = useState('equipos_computo');
   const [vista, setVista] = useState('cards'); // 'cards' | 'table'
   const [busqueda, setBusqueda] = useState('');
@@ -51,6 +73,9 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
   const [modalForm, setModalForm] = useState(null); // { tabla, registro }
   const [modalReasignar, setModalReasignar] = useState(null);
   const [modalBaja, setModalBaja] = useState(null); // { tabla, activo }
+  const [modalStock, setModalStock] = useState(null); // { item, tipo: 'ENTRADA' | 'SALIDA' }
+  const [stockForm, setStockForm] = useState({ sucursal: 'MCBO', cantidad: 1, destinatario: '', motivo: '' });
+  const [stockSaving, setStockSaving] = useState(false);
   const [drawerActivo, setDrawerActivo] = useState(null); // { tabla, activo }
   const [mttoLoadingId, setMttoLoadingId] = useState(null);
 
@@ -63,10 +88,69 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
     }
   }, [filtroRapido]);
 
+  useEffect(() => {
+    if (!activoDeepLink) return;
+    const target = String(activoDeepLink).trim().toUpperCase();
+    const src = allData || data;
+    const lookups = [
+      { tabla: 'equipos_computo', arr: src.equipos, key: 'id_activo' },
+      { tabla: 'monitores', arr: src.monitores, key: 'id_monitor' },
+      { tabla: 'impresoras', arr: src.impresoras, key: 'id_impresora' },
+      { tabla: 'red_infraestructura', arr: src.redInfra, key: 'id_activo' },
+      { tabla: 'energia_ups', arr: src.energiaUps, key: 'id_activo' },
+      { tabla: 'camaras_cctv', arr: src.camaras, key: 'id_camara' },
+      { tabla: 'accesorios_movilidad', arr: src.accesorios, key: 'id_activo' },
+      { tabla: 'equipos_inactivos', arr: src.inactivos, key: 'id_baja' },
+    ];
+    for (const l of lookups) {
+      const found = (l.arr || []).find((item) => String(item[l.key] || '').trim().toUpperCase() === target);
+      if (found) {
+        setCatActiva(l.tabla);
+        setBusqueda(target);
+        setDrawerActivo({ tabla: l.tabla, activo: found });
+        if (onDeepLinkHandled) onDeepLinkHandled();
+        // Limpiar query ?activo= para que al cerrar no se reabra
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('activo');
+          window.history.replaceState({}, '', url.toString());
+        } catch {
+          // ignore
+        }
+        break;
+      }
+    }
+  }, [activoDeepLink, allData, data, onDeepLinkHandled]);
+
   const catConfig = CATEGORIAS.find((c) => c.id === catActiva) || CATEGORIAS[0];
   const registrosBase = useMemo(() => data[catConfig.dataKey] || [], [data, catConfig.dataKey]);
 
   const eqById = useMemo(() => new Map((allEquipos || []).map((e) => [e.id, e.id_activo])), [allEquipos]);
+
+  const responsablesInventario = useMemo(() => {
+    const list = [];
+    (allEquipos || []).forEach((e) => {
+      if (e.responsable && e.responsable !== 'SIN ASIGNAR') {
+        list.push({ nombre: String(e.responsable).toUpperCase().trim(), departamento: e.departamento || 'SIN ASIGNAR' });
+      }
+    });
+    return list;
+  }, [allEquipos]);
+
+  const marcasPorTabla = useMemo(() => {
+    const src = allData || data;
+    const ext = (arr) => Array.from(new Set((arr || []).map((x) => x.marca).filter(Boolean)));
+    return {
+      equipos_computo: ext(src.equipos),
+      monitores: ext(src.monitores),
+      impresoras: ext(src.impresoras),
+      red_infraestructura: ext(src.redInfra),
+      energia_ups: ext(src.energiaUps),
+      camaras_cctv: ext(src.camaras),
+      accesorios_movilidad: ext(src.accesorios),
+      equipos_inactivos: ext(src.inactivos),
+    };
+  }, [allData, data]);
 
   const departamentosDisponibles = useMemo(() => {
     const set = new Set();
@@ -105,6 +189,33 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
       toast.error(`Error: ${err.message}`);
     } finally {
       setMttoLoadingId(null);
+    }
+  };
+
+  const handleConfirmStock = async (e) => {
+    e.preventDefault();
+    if (!modalStock) return;
+    setStockSaving(true);
+    try {
+      await ajustarStockConsumible(
+        modalStock.item,
+        {
+          sucursal: stockForm.sucursal,
+          tipo: modalStock.tipo,
+          cantidad: stockForm.cantidad,
+          destinatario: stockForm.destinatario || (modalStock.tipo === 'SALIDA' ? 'ESTACIÓN IT' : 'ALMACÉN IT'),
+          motivo: stockForm.motivo,
+        },
+        ejecutadoPor
+      );
+      toast.success(`${modalStock.tipo === 'ENTRADA' ? 'Entrada' : 'Salida'} registrada en ${modalStock.item.codigo}`);
+      setModalStock(null);
+      setStockForm({ sucursal: 'MCBO', cantidad: 1, destinatario: '', motivo: '' });
+      onReload();
+    } catch (err) {
+      toast.error(`Error ajustando stock: ${err.message}`);
+    } finally {
+      setStockSaving(false);
     }
   };
 
@@ -203,8 +314,88 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
         </button>
       </div>
 
-      {/* VISTA TARJETAS (OPCIÓN C PRECISION) */}
-      {vista === 'cards' ? (
+      {/* VISTA ESPECIAL PARA CONSUMIBLES Y CABLES (STOCK POR LOTE) */}
+      {catActiva === 'stock_consumibles_it' ? (
+        <div className="it-table-wrap">
+          <table className="it-table">
+            <thead>
+              <tr>
+                <th>Código Lote</th>
+                <th>Sigla</th>
+                <th>Consumible / Cable</th>
+                <th style={{ textAlign: 'center' }}>MCBO</th>
+                <th style={{ textAlign: 'center' }}>Campo Boscán</th>
+                <th style={{ textAlign: 'center' }}>Total</th>
+                <th style={{ textAlign: 'center' }}>Mín.</th>
+                <th>Estatus Stock</th>
+                <th style={{ textAlign: 'right' }}>Movimiento Rápido</th>
+              </tr>
+            </thead>
+            <tbody>
+              {registrosFiltrados.length === 0 ? (
+                <tr>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: 32, color: 'var(--it-text-subtle)' }}>
+                    {data.needsMigrationV3
+                      ? 'Ejecuta la migración SQL v3 (20261207_reestructuracion_catalogo_it_v3.sql) en Supabase para activar el control de stock de cables y consumibles.'
+                      : 'Sin ítems de stock registrados.'}
+                  </td>
+                </tr>
+              ) : (
+                registrosFiltrados.map((item) => {
+                  const total = Number(item.stock_mcbo || 0) + Number(item.stock_campo_boscan || 0);
+                  const bajo = total <= Number(item.stock_minimo || 0);
+                  return (
+                    <tr key={item.id}>
+                      <td><span className="it-code-chip">{item.codigo}</span></td>
+                      <td><span className="it-badge neutral">{item.sigla}</span></td>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{item.nombre}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--it-text-subtle)' }}>{item.descripcion}</div>
+                      </td>
+                      <td style={{ textAlign: 'center', fontWeight: 800 }}>{item.stock_mcbo}</td>
+                      <td style={{ textAlign: 'center', fontWeight: 800 }}>{item.stock_campo_boscan}</td>
+                      <td style={{ textAlign: 'center', fontWeight: 900, color: 'var(--it-primary)' }}>{total}</td>
+                      <td style={{ textAlign: 'center', color: 'var(--it-text-subtle)' }}>{item.stock_minimo}</td>
+                      <td>
+                        <span className={`it-badge ${total === 0 ? 'danger' : bajo ? 'warning' : 'success'}`}>
+                          {total === 0 ? 'SIN STOCK' : bajo ? 'STOCK BAJO' : 'ÓPTIMO'}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className="it-btn it-btn-teal it-btn-sm"
+                            onClick={() => setModalStock({ item, tipo: 'ENTRADA' })}
+                          >
+                            <Plus size={12} /> Entrada
+                          </button>
+                          <button
+                            type="button"
+                            className="it-btn it-btn-sm"
+                            onClick={() => setModalStock({ item, tipo: 'SALIDA' })}
+                            disabled={total === 0}
+                          >
+                            <Minus size={12} /> Salida
+                          </button>
+                          <button
+                            type="button"
+                            className="it-btn it-btn-icon"
+                            title="Editar ítem"
+                            onClick={() => setModalForm({ tabla: 'stock_consumibles_it', registro: item })}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      ) : vista === 'cards' ? (
         registrosFiltrados.length === 0 ? (
           <div className="it-panel" style={{ textAlign: 'center', padding: 40, color: 'var(--it-text-subtle)' }}>
             No se encontraron activos en esta categoría con los filtros aplicados.
@@ -227,11 +418,14 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
                 (catActiva === 'camaras_cctv' ? item.ip_o_canal || 'CCTV' : 'SIN ASIGNAR');
               const serial = item.serial_equipo || item.serial_monitor || item.serial_impresora || item.serial || 'N/A';
               const estatus = item.estatus || item.estado || item.disposicion_final;
-              const sem = catActiva !== 'equipos_inactivos'
+              const sem = catActiva !== 'equipos_inactivos' && catActiva !== 'accesorios_movilidad'
                 ? calcularSemaforoMtto(item.proximo_mtto, item.ultimo_mtto, item.frecuencia_dias)
                 : null;
               const alertaBatUps = catActiva === 'energia_ups' ? calcularAlertaBateriaUPS(item.fecha_cambio_bateria) : null;
-              const catLabel = item.tipo || item.categoria || catConfig.label;
+              const catLabel =
+                catActiva === 'accesorios_movilidad'
+                  ? `${item.categoria} • ${ACCESORIO_LABEL_MAP[item.categoria] || item.categoria}`
+                  : item.tipo || item.categoria || catConfig.label;
 
               return (
                 <div
@@ -270,7 +464,7 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
                         <MapPin size={12} style={{ color: 'var(--it-primary)' }} /> {item.sucursal}
                       </span>
                     </div>
-                    {catActiva !== 'equipos_inactivos' && (
+                    {catActiva !== 'equipos_inactivos' && catActiva !== 'accesorios_movilidad' && (
                       <div className="it-kv-row">
                         <span className="it-kv-label">Próx. Mtto:</span>
                         <span className="it-kv-val">{formatearFecha(item.proximo_mtto)}</span>
@@ -338,7 +532,7 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      {catActiva !== 'equipos_inactivos' && (
+                      {catActiva !== 'equipos_inactivos' && catActiva !== 'accesorios_movilidad' && (
                         <button
                           type="button"
                           className="it-btn it-btn-sm"
@@ -386,7 +580,7 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
                 <th>Serial</th>
                 <th>Responsable / Dpto.</th>
                 <th>Estatus</th>
-                {catActiva !== 'equipos_inactivos' && <th>Mtto.</th>}
+                {catActiva !== 'equipos_inactivos' && catActiva !== 'accesorios_movilidad' && <th>Mtto.</th>}
                 <th style={{ textAlign: 'right' }}>Acciones</th>
               </tr>
             </thead>
@@ -414,7 +608,7 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
                     (catActiva === 'camaras_cctv' ? `${item.ip_o_canal || 'N/A'} • ${item.dvr_nvr_asociado || ''}` : 'SIN ASIGNAR');
                   const serial = item.serial_equipo || item.serial_monitor || item.serial_impresora || item.serial || 'N/A';
                   const estatus = item.estatus || item.estado || item.disposicion_final;
-                  const sem = catActiva !== 'equipos_inactivos'
+                  const sem = catActiva !== 'equipos_inactivos' && catActiva !== 'accesorios_movilidad'
                     ? calcularSemaforoMtto(item.proximo_mtto, item.ultimo_mtto, item.frecuencia_dias)
                     : null;
 
@@ -443,7 +637,7 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
                           </div>
                         )}
                       </td>
-                      {catActiva !== 'equipos_inactivos' && (
+                      {catActiva !== 'equipos_inactivos' && catActiva !== 'accesorios_movilidad' && (
                         <td>
                           <span className={`it-badge ${sem.tone}`}>{sem.label}</span>
                           <div style={{ fontSize: '0.67rem', color: 'var(--it-text-subtle)', marginTop: 2 }}>
@@ -459,7 +653,7 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
                           <button type="button" className="it-btn it-btn-icon" title="Editar" onClick={() => setModalForm({ tabla: catActiva, registro: item })}>
                             <Pencil size={13} />
                           </button>
-                          {catActiva !== 'equipos_inactivos' && (
+                          {catActiva !== 'equipos_inactivos' && catActiva !== 'accesorios_movilidad' && (
                             <button type="button" className="it-btn it-btn-icon" title="Registrar Mtto Hoy" onClick={(e) => handleMttoRapido(item, e)} disabled={mttoLoadingId === item.id}>
                               <Wrench size={13} />
                             </button>
@@ -485,12 +679,64 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
         </div>
       )}
 
+      {/* MODAL AJUSTE DE STOCK CONSUMIBLES / CABLES */}
+      {modalStock && (
+        <div className="it-overlay" onClick={() => setModalStock(null)}>
+          <div className="it-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="it-modal-header">
+              <div>
+                <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800 }}>
+                  {modalStock.tipo === 'ENTRADA' ? '+ Entrada de Stock' : '- Salida / Entrega'} —{' '}
+                  <span className="it-code-chip">{modalStock.item.codigo}</span>
+                </h3>
+                <div style={{ fontSize: '0.73rem', color: 'var(--it-text-subtle)', marginTop: 2 }}>
+                  {modalStock.item.nombre}
+                </div>
+              </div>
+            </div>
+            <form onSubmit={handleConfirmStock}>
+              <div className="it-modal-body">
+                <div className="it-form-grid">
+                  <div className="it-field">
+                    <label>Sede</label>
+                    <select className="it-select" value={stockForm.sucursal} onChange={(e) => setStockForm((p) => ({ ...p, sucursal: e.target.value }))}>
+                      {SUCURSALES_IT.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+                  <div className="it-field">
+                    <label>Cantidad ({modalStock.item.unidad || 'UND'})</label>
+                    <input type="number" min={1} className="it-input" value={stockForm.cantidad} onChange={(e) => setStockForm((p) => ({ ...p, cantidad: e.target.value }))} required />
+                  </div>
+                  <div className="it-field full">
+                    <label>{modalStock.tipo === 'SALIDA' ? 'Entregado a / Estación' : 'Origen / Proveedor'}</label>
+                    <input className="it-input" value={stockForm.destinatario} onChange={(e) => setStockForm((p) => ({ ...p, destinatario: e.target.value }))} placeholder={modalStock.tipo === 'SALIDA' ? 'Ej. TC-PC-001 / Karin Machado' : 'Ej. Compra / Almacén Central'} />
+                  </div>
+                  <div className="it-field full">
+                    <label>Motivo / Observación</label>
+                    <input className="it-input" value={stockForm.motivo} onChange={(e) => setStockForm((p) => ({ ...p, motivo: e.target.value }))} placeholder="Opcional" />
+                  </div>
+                </div>
+              </div>
+              <div className="it-modal-footer">
+                <button type="button" className="it-btn" onClick={() => setModalStock(null)}>Cancelar</button>
+                <button type="submit" className={`it-btn ${modalStock.tipo === 'ENTRADA' ? 'it-btn-teal' : 'it-btn-primary'}`} disabled={stockSaving}>
+                  {stockSaving ? 'Guardando...' : 'Confirmar Movimiento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODALES Y DRAWER */}
       {modalForm && (
         <ITActivoFormModal
           tabla={modalForm.tabla}
           registro={modalForm.registro}
           equipos={allEquipos}
+          directorio={directorio}
+          responsablesInventario={responsablesInventario}
+          marcasExistentes={marcasPorTabla[modalForm.tabla] || []}
           ejecutadoPor={ejecutadoPor}
           onClose={() => setModalForm(null)}
           onSaved={onReload}
@@ -500,6 +746,8 @@ export default function ITInventario({ data, allEquipos, ejecutadoPor, filtroRap
       {modalReasignar && (
         <ITReasignarModal
           equipo={modalReasignar}
+          directorio={directorio}
+          responsablesInventario={responsablesInventario}
           ejecutadoPor={ejecutadoPor}
           onClose={() => setModalReasignar(null)}
           onSaved={onReload}

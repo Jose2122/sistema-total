@@ -21,6 +21,7 @@ import {
   Wifi,
   Zap,
   Camera,
+  Smartphone,
   ShieldAlert,
   ArrowRight,
   CheckCircle2,
@@ -59,7 +60,11 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
     const redCount = data.redInfra?.length || 0;
     const upsCount = data.energiaUps?.length || 0;
     const camCount = data.camaras?.length || 0;
-    return { total: equipos.length, mcbo, cb, pcs, laptops, actasPend, monImp, redCount, upsCount, camCount };
+    const accCount = data.accesorios?.length || 0;
+    const stockBajo = (data.stockConsumibles || []).filter(
+      (s) => Number(s.stock_mcbo || 0) + Number(s.stock_campo_boscan || 0) <= Number(s.stock_minimo || 0)
+    ).length;
+    return { total: equipos.length, mcbo, cb, pcs, laptops, actasPend, monImp, redCount, upsCount, camCount, accCount, stockBajo };
   }, [data]);
 
   // Distribución por Departamento y Sede (barras apiladas)
@@ -174,13 +179,22 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
       onClick: () => onIrInventario({ tab: 'energia_ups' }),
     },
     {
-      label: 'Cámaras y CCTV',
+      label: 'Seguridad / CCTV',
       value: kpis.camCount,
-      sub: `${data.inactivos?.length || 0} en Taller / Bajas`,
+      sub: 'Cámaras, Biométricos y NVR',
       icon: Camera,
       bg: 'var(--it-teal-soft)',
       color: 'var(--it-teal)',
       onClick: () => onIrInventario({ tab: 'camaras_cctv' }),
+    },
+    {
+      label: 'Movilidad / Accesorios',
+      value: kpis.accCount,
+      sub: kpis.stockBajo > 0 ? `${kpis.stockBajo} cables en stock bajo` : `${data.inactivos?.length || 0} en Taller / Bajas`,
+      icon: Smartphone,
+      bg: 'rgba(99, 102, 241, 0.14)',
+      color: '#6366f1',
+      onClick: () => onIrInventario({ tab: 'accesorios_movilidad' }),
     },
   ];
 

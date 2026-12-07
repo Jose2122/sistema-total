@@ -3,19 +3,24 @@
 export const SUCURSALES_IT = ['MCBO', 'CAMPO BOSCAN'];
 
 export const DEPARTAMENTOS_IT = [
-  'CONTABILIDAD Y ESTIMACIÓN',
-  'CALIDAD Y ESTIMACIÓN',
-  'ALMACÉN',
-  'RRHH / RRLL',
-  'MANTENIMIENTO',
-  'MANTENIMIENTO MECÁNICO',
-  'COMPRAS',
-  'SIAHO / EXCELENCIA',
-  'SIAHO / VACUUM',
-  'EXCELENCIA / VACUUM',
-  'INFRAESTRUCTURA / RED',
   'ADMINISTRACIÓN',
+  'ALMACÉN',
+  'CALIDAD',
+  'COMPRAS',
+  'CONTABILIDAD',
+  'ESTIMACIÓN Y COSTOS',
+  'EXCELENCIA',
   'GERENCIA GENERAL',
+  'INFRAESTRUCTURA / RED',
+  'MANTENIMIENTO',
+  'MANTENIMIENTO MAYOR',
+  'MANTENIMIENTO MECÁNICO',
+  'RRHH',
+  'RRLL',
+  'SIAHO',
+  'SISTEMAS',
+  'SOPORTE E IT',
+  'VACUUM',
   'SIN ASIGNAR',
 ];
 
@@ -38,20 +43,95 @@ export const CONEXIONES_IMPRESORA = [
 export const CATEGORIAS_RED_INFRA = [
   'ROUTER',
   'SWITCH',
-  'STARLINK',
   'ACCESS POINT',
+  'STARLINK',
+  'SERVIDOR FISICO',
   'ANTENA / ENLACE',
   'FIREWALL',
 ];
-export const CATEGORIAS_ENERGIA = ['UPS / RESPALDO', 'MINI UPS', 'REGULADOR', 'INVERSOR / BATERIA'];
+export const CATEGORIAS_ENERGIA = [
+  'UPS / RESPALDO',
+  'MINI UPS',
+  'REGLETA / PROTECTOR',
+  'REGULADOR',
+  'INVERSOR / BATERIA',
+];
 export const TIPOS_CAMARA = [
   'CAMARA IP',
   'CAMARA ANALOGICA',
   'PTZ',
   'DOMO',
   'BULLET',
+  'BIOMETRICO / HUELLERO',
   'DVR / NVR',
   'DISCO CCTV',
+];
+export const CATEGORIAS_ACCESORIOS_MOVILIDAD = [
+  { sigla: 'CLL', label: 'Teléfono Celular Corporativo', prefijo: 'TC-CLL-' },
+  { sigla: 'PRY', label: 'Proyector / Video Beam', prefijo: 'TC-PRY-' },
+  { sigla: 'TCL', label: 'Teclado', prefijo: 'TC-TCL-' },
+  { sigla: 'MOU', label: 'Mouse', prefijo: 'TC-MOU-' },
+  { sigla: 'CRG', label: 'Cargador / Adaptador de Corriente', prefijo: 'TC-CRG-' },
+  { sigla: 'PDV', label: 'Pendrive / Memoria USB', prefijo: 'TC-PDV-' },
+  { sigla: 'BDL', label: 'Batería Laptop', prefijo: 'TC-BDL-' },
+  { sigla: 'CRT', label: 'Cornetas / Altavoces', prefijo: 'TC-CRT-' },
+];
+export const ACCESORIO_LABEL_MAP = Object.fromEntries(
+  CATEGORIAS_ACCESORIOS_MOVILIDAD.map((c) => [c.sigla, c.label])
+);
+
+export const MARCAS_POR_TABLA = {
+  equipos_computo: ['DELL', 'HP', 'LENOVO', 'BYTESPEED', 'GENÉRICA', 'ASUS', 'ACER', 'APPLE', 'VIT', 'N/A'],
+  monitores: ['DAHUA', 'SPIDERTEC', 'LG', 'AOC', 'BENQ', 'AUCE', 'VIT', 'DELL', 'HP', 'SAMSUNG', 'N/A'],
+  impresoras: ['CANON', 'RICOH', 'EPSON', 'HP', 'BROTHER', 'XEROX', 'N/A'],
+  red_infraestructura: ['VANIN', 'TP-LINK', 'MERCUSYS', 'STARLINK', 'UBIQUITI', 'MIKROTIK', 'CISCO', 'D-LINK', 'DELL', 'HP', 'N/A'],
+  energia_ups: ['BEGPROD', 'EXPLORER', 'DAHUA', 'LOGAN', 'WIREPLUS', 'ASTRA', 'APC', 'FORZA', 'TRIPP-LITE', 'N/A'],
+  camaras_cctv: ['IMOU', 'DAHUA', 'HIKVISION', 'EZVIZ', 'ZKTECO', 'TP-LINK', 'N/A'],
+  accesorios_movilidad: ['SAMSUNG', 'XIAOMI', 'MOTOROLA', 'IMEXX', 'LOGITECH', 'FANTECH', 'GENIUS', 'HAVIT', 'MICROSOFT', 'EPSON', 'KINGSTON', 'SANDISK', 'DELL', 'HP', 'LENOVO', 'N/A'],
+  equipos_inactivos: ['DELL', 'HP', 'LENOVO', 'BYTESPEED', 'GENÉRICA', 'LG', 'DAHUA', 'CANON', 'RICOH', 'ATHLON X2', 'N/A'],
+};
+
+export const GRUPOS_CLASIFICACION_IT = [
+  'Inventario Actual',
+  'Ampliación Infraestructura',
+  'Seguridad y Control',
+  'Movilidad y Periféricos',
+  'Accesorios y Periféricos',
+  'Consumibles y Cables (Stock)',
+];
+
+export const CLASIFICACIONES_IT_BASE = [
+  { grupo: 'Inventario Actual', nombre: 'Computador de Escritorio (PC)', sigla: 'PC', formato_codigo: 'TC-PC-###', ejemplo_o_control: 'TC-PC-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'equipos_computo', glosario: 'Estaciones de trabajo fijas (torre/desktop). En hostnames se usa CPU.', es_base: true },
+  { grupo: 'Inventario Actual', nombre: 'Computador Portátil (Laptop)', sigla: 'LAP', formato_codigo: 'TC-LAP-###', ejemplo_o_control: 'TC-LAP-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'equipos_computo', glosario: 'Equipos portátiles asignados a personal administrativo o de campo.', es_base: true },
+  { grupo: 'Inventario Actual', nombre: 'Monitor Externo', sigla: 'MTR', formato_codigo: 'TC-MON-###', ejemplo_o_control: 'TC-MON-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'monitores', glosario: 'Pantallas adicionales o de PC de escritorio.', es_base: true },
+  { grupo: 'Inventario Actual', nombre: 'Impresora / Multifuncional', sigla: 'IMP', formato_codigo: 'TC-IMP-###', ejemplo_o_control: 'TC-IMP-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'impresoras', glosario: 'Equipos de impresión láser, tinta continua o red.', es_base: true },
+  { grupo: 'Inventario Actual', nombre: 'Unidad de Respaldo Eléctrico (UPS)', sigla: 'UPS', formato_codigo: 'TC-UPS-###', ejemplo_o_control: 'TC-UPS-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'energia_ups', glosario: 'UPS de puestos de trabajo y respaldo eléctrico.', es_base: true },
+  { grupo: 'Inventario Actual', nombre: 'Nodo de Red / Router', sigla: 'RED', formato_codigo: 'TC-RED-###', ejemplo_o_control: 'TC-RED-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'red_infraestructura', glosario: 'Routers principales o nodos de distribución.', es_base: true },
+  { grupo: 'Inventario Actual', nombre: 'Equipo Inactivo / Desincorporado', sigla: 'INA', formato_codigo: 'TC-INA-###', ejemplo_o_control: 'TC-INA-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'equipos_inactivos', glosario: 'Hardware fuera de servicio, en taller o para repuestos.', es_base: true },
+  { grupo: 'Ampliación Infraestructura', nombre: 'Switch de Red', sigla: 'SW', formato_codigo: 'TC-SW-###', ejemplo_o_control: 'TC-SW-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'red_infraestructura', glosario: 'Switches administrables o no administrables en rack o área.', es_base: true },
+  { grupo: 'Ampliación Infraestructura', nombre: 'Punto de Acceso Wi-Fi / Mesh', sigla: 'AP', formato_codigo: 'TC-AP-###', ejemplo_o_control: 'TC-AP-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'red_infraestructura', glosario: 'Access Points y nodos Mesh (ej. TP-Link Deco / Mercusys).', es_base: true },
+  { grupo: 'Ampliación Infraestructura', nombre: 'Antena / Kit Satelital Starlink', sigla: 'STK', formato_codigo: 'TC-STK-###', ejemplo_o_control: 'TC-STK-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'red_infraestructura', glosario: 'Antenas satelitales y routers Starlink.', es_base: true },
+  { grupo: 'Ampliación Infraestructura', nombre: 'Servidor Físico', sigla: 'SRV', formato_codigo: 'TC-SRV-###', ejemplo_o_control: 'TC-SRV-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'red_infraestructura', glosario: 'Servidores locales (Windows Server, SQL, archivos).', es_base: true },
+  { grupo: 'Seguridad y Control', nombre: 'Cámara de Seguridad CCTV', sigla: 'CMR', formato_codigo: 'TC-CMR-###', ejemplo_o_control: 'TC-CMR-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'camaras_cctv', glosario: 'Cámaras IP / Wi-Fi (ej. Imou en Base y Campo Boscán).', es_base: true },
+  { grupo: 'Seguridad y Control', nombre: 'Control Biométrico / Huellero', sigla: 'HLL', formato_codigo: 'TC-HLL-###', ejemplo_o_control: 'TC-HLL-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'camaras_cctv', glosario: 'Relojes marcadores de asistencia de personal.', es_base: true },
+  { grupo: 'Movilidad y Periféricos', nombre: 'Teléfono Celular Corporativo', sigla: 'CLL', formato_codigo: 'TC-CLL-###', ejemplo_o_control: 'TC-CLL-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Líneas y equipos móviles asignados a operaciones.', es_base: true },
+  { grupo: 'Movilidad y Periféricos', nombre: 'Proyector / Video Beam', sigla: 'PRY', formato_codigo: 'TC-PRY-###', ejemplo_o_control: 'TC-PRY-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Equipos audiovisuales de sala de reuniones.', es_base: true },
+  { grupo: 'Movilidad y Periféricos', nombre: 'Regleta / Protector de Voltaje', sigla: 'PRT', formato_codigo: 'TC-PRT-###', ejemplo_o_control: 'TC-PRT-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'energia_ups', glosario: 'Protectores electrónicos sin batería de respaldo.', es_base: true },
+  { grupo: 'Accesorios y Periféricos', nombre: 'Teclado', sigla: 'TCL', formato_codigo: 'TC-TCL-###', ejemplo_o_control: 'TC-TCL-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Teclados USB o inalámbricos asignados a estaciones.', es_base: true },
+  { grupo: 'Accesorios y Periféricos', nombre: 'Mouse', sigla: 'MOU', formato_codigo: 'TC-MOU-###', ejemplo_o_control: 'TC-MOU-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Ratones ópticos USB o inalámbricos.', es_base: true },
+  { grupo: 'Accesorios y Periféricos', nombre: 'Cargador / Adaptador de Corriente', sigla: 'CRG', formato_codigo: 'TC-CRG-###', ejemplo_o_control: 'TC-CRG-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Cargadores de laptops, tablets o celulares corporativos.', es_base: true },
+  { grupo: 'Accesorios y Periféricos', nombre: 'Pendrive / Memoria USB', sigla: 'PDV', formato_codigo: 'TC-PDV-###', ejemplo_o_control: 'TC-PDV-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Unidades de almacenamiento flash USB portátiles.', es_base: true },
+  { grupo: 'Accesorios y Periféricos', nombre: 'Batería Laptop', sigla: 'BDL', formato_codigo: 'TC-BDL-###', ejemplo_o_control: 'TC-BDL-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Baterías de reemplazo o inventario para equipos portátiles.', es_base: true },
+  { grupo: 'Accesorios y Periféricos', nombre: 'Cornetas / Altavoces', sigla: 'CRT', formato_codigo: 'TC-CRT-###', ejemplo_o_control: 'TC-CRT-001', tipo_control: 'INDIVIDUAL', tabla_destino: 'accesorios_movilidad', glosario: 'Cornetas de escritorio USB / Jack 3.5 mm.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Cable de Poder AC (3 puntas)', sigla: 'CBL-PWR', formato_codigo: 'TC-CBL-PWR', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Cable estándar de alimentación para PC, monitores e impresoras.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Cable de Video HDMI', sigla: 'CBL-HDMI', formato_codigo: 'TC-CBL-HDMI', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Cable de video digital HDMI (1.5 m / 3 m).', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Cable de Video VGA', sigla: 'CBL-VGA', formato_codigo: 'TC-CBL-VGA', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Cable analógico VGA con filtros de ferrita.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Adaptador VGA a HDMI', sigla: 'ADP-VH', formato_codigo: 'TC-ADP-VH', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Convertidor de señal analógica VGA a digital HDMI.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Cable DisplayPort / Mini DP', sigla: 'CBL-DP', formato_codigo: 'TC-CBL-DP', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Cable de video DisplayPort para monitores/equipos Dell/HP.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Adaptador HDMI a VGA', sigla: 'ADP-HV', formato_codigo: 'TC-ADP-HV', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Convertidor de señal digital HDMI a VGA.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Patch Cord de Red UTP Cat6', sigla: 'CBL-UTP', formato_codigo: 'TC-CBL-UTP', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Cables de red certificados (1 m, 2 m, 3 m) para estaciones.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Cable USB Impresora (Tipo A-B)', sigla: 'CBL-IMP', formato_codigo: 'TC-CBL-IMP', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Cable de datos USB para impresoras y escáneres.', es_base: true },
+  { grupo: 'Consumibles y Cables (Stock)', nombre: 'Cable Trébol / Mickey (Cargador)', sigla: 'CBL-TRB', formato_codigo: 'TC-CBL-TRB', ejemplo_o_control: 'Control por Lote / Stock', tipo_control: 'STOCK', tabla_destino: 'stock_consumibles_it', glosario: 'Cable de alimentación de 3 pines para fuentes de laptop.', es_base: true },
 ];
 export const ESTADOS_CAMARA = ['OPERATIVA', 'SIN SEÑAL', 'EN REVISION', 'DAÑADA'];
 export const RESOLUCIONES_CAMARA = ['1080p / 2MP', '2MP', '4MP', '5MP', '8MP / 4K', 'N/A'];

@@ -94,17 +94,26 @@ function App() {
       />
 
       <Routes>
-        {/* Si hay sesión, al entrar a "/" te manda a Móvil o Dashboard según preferencia o dispositivo */}
+        {/* Si hay sesión, al entrar a "/" respeta redirección post-login (ej. QR) o manda a Móvil / Dashboard */}
         <Route 
           path="/" 
           element={
             !session ? (
               <Auth />
-            ) : (
-              (typeof window !== 'undefined' && (localStorage.getItem('sitc_preferred_view') === 'movil' || window.innerWidth <= 768))
+            ) : (() => {
+              try {
+                const pendingRedirect = sessionStorage.getItem('sitc_redirect_after_login');
+                if (pendingRedirect && pendingRedirect.startsWith('/')) {
+                  sessionStorage.removeItem('sitc_redirect_after_login');
+                  return <Navigate to={pendingRedirect} replace />;
+                }
+              } catch {
+                // ignore storage errors
+              }
+              return (typeof window !== 'undefined' && (localStorage.getItem('sitc_preferred_view') === 'movil' || window.innerWidth <= 768))
                 ? <Navigate to="/movil" />
-                : <Navigate to="/dashboard" />
-            )
+                : <Navigate to="/dashboard" />;
+            })()
           } 
         />
 

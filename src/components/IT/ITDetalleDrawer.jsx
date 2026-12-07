@@ -43,7 +43,7 @@ export default function ITDetalleDrawer({
 
   const codigo = activo.id_activo || activo.id_monitor || activo.id_impresora || activo.id_camara || activo.id_baja;
   const esEquipo = tabla === 'equipos_computo';
-  const semaforo = tabla !== 'equipos_inactivos'
+  const semaforo = tabla !== 'equipos_inactivos' && tabla !== 'accesorios_movilidad'
     ? calcularSemaforoMtto(activo.proximo_mtto, activo.ultimo_mtto, activo.frecuencia_dias)
     : null;
   const alertaBatUps = tabla === 'energia_ups' ? calcularAlertaBateriaUPS(activo.fecha_cambio_bateria) : null;
@@ -123,7 +123,7 @@ export default function ITDetalleDrawer({
           <button type="button" className="it-btn it-btn-sm" onClick={() => { onClose(); onEdit(activo); }}>
             <Pencil size={13} /> Editar
           </button>
-          {tabla !== 'equipos_inactivos' && (
+          {tabla !== 'equipos_inactivos' && tabla !== 'accesorios_movilidad' && (
             <button type="button" className="it-btn it-btn-teal it-btn-sm" onClick={handleMtto} disabled={registrandoMtto}>
               <Wrench size={13} /> {registrandoMtto ? 'Guardando...' : 'Registrar Mtto'}
             </button>

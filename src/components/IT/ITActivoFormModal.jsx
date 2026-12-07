@@ -3,7 +3,6 @@ import toast from 'react-hot-toast';
 import { X, Save } from 'lucide-react';
 import {
   SUCURSALES_IT,
-  DEPARTAMENTOS_IT,
   TIPOS_EQUIPO,
   ESTATUS_EQUIPO,
   ACTA_ESTADOS,
@@ -18,11 +17,14 @@ import {
   TIPOS_CAMARA,
   ESTADOS_CAMARA,
   RESOLUCIONES_CAMARA,
+  CATEGORIAS_ACCESORIOS_MOVILIDAD,
   DISPOSICIONES_BAJA,
   getHoyISO,
   getFrecuenciaDefault,
 } from '../../constants/itConstants';
 import { createActivo, updateActivo } from '../../services/itService';
+import ITMarcaSelect from './ITMarcaSelect';
+import ITAsignacionSelect from './ITAsignacionSelect';
 
 function getInitialForm(tabla, registro) {
   if (registro) return { ...registro };
@@ -33,7 +35,7 @@ function getInitialForm(tabla, registro) {
       fecha_registro: hoy,
       sucursal: 'MCBO',
       departamento: 'SIN ASIGNAR',
-      responsable: '',
+      responsable: 'SIN ASIGNAR',
       hostname: '',
       tipo: 'PC',
       marca: 'DELL',
@@ -66,9 +68,9 @@ function getInitialForm(tabla, registro) {
       id_monitor: '',
       sucursal: 'MCBO',
       departamento: 'SIN ASIGNAR',
-      responsable: '',
+      responsable: 'SIN ASIGNAR',
       equipo_asociado_id: '',
-      marca: '',
+      marca: 'DAHUA',
       tamano_pulgadas: '22"',
       serial_monitor: '',
       descripcion_completa: '',
@@ -82,7 +84,7 @@ function getInitialForm(tabla, registro) {
       id_impresora: '',
       sucursal: 'MCBO',
       departamento: 'SIN ASIGNAR',
-      responsable_usuario: '',
+      responsable_usuario: 'SIN ASIGNAR',
       equipo_asociado_id: '',
       marca: 'CANON',
       modelo: '',
@@ -102,7 +104,7 @@ function getInitialForm(tabla, registro) {
       categoria: 'ROUTER',
       departamento: 'INFRAESTRUCTURA / RED',
       ubicacion_nodo: 'NODO PRINCIPAL',
-      marca: '',
+      marca: 'TP-LINK',
       modelo: '',
       ip_gestion: 'N/A',
       capacidad_puertos: '',
@@ -123,9 +125,9 @@ function getInitialForm(tabla, registro) {
       sucursal: 'MCBO',
       categoria: 'UPS / RESPALDO',
       departamento: 'SIN ASIGNAR',
-      responsable_equipo: '',
+      responsable_equipo: 'SIN ASIGNAR',
       equipo_asociado_id: '',
-      marca: '',
+      marca: 'BEGPROD',
       modelo: '',
       capacidad_va: '750 VA',
       nro_tomas: '4 TOMAS',
@@ -144,7 +146,7 @@ function getInitialForm(tabla, registro) {
       sucursal: 'MCBO',
       zona_ubicacion: '',
       tipo: 'CAMARA IP',
-      marca: 'DAHUA',
+      marca: 'IMOU',
       modelo: '',
       serial: '',
       ip_o_canal: '',
@@ -159,14 +161,43 @@ function getInitialForm(tabla, registro) {
       estado: 'OPERATIVA',
     };
   }
+  if (tabla === 'accesorios_movilidad') {
+    return {
+      id_activo: '',
+      fecha_registro: hoy,
+      sucursal: 'MCBO',
+      categoria: 'CLL',
+      departamento: 'SIN ASIGNAR',
+      responsable: 'SIN ASIGNAR',
+      equipo_asociado_id: '',
+      marca: 'SAMSUNG',
+      modelo: '',
+      serial: '',
+      detalle_adicional: '',
+      estado: 'OPERATIVO',
+      observaciones: '',
+    };
+  }
+  if (tabla === 'stock_consumibles_it') {
+    return {
+      codigo: '',
+      sigla: '',
+      nombre: '',
+      descripcion: '',
+      stock_mcbo: 0,
+      stock_campo_boscan: 0,
+      stock_minimo: 2,
+      unidad: 'UND',
+    };
+  }
   return {
     id_baja: '',
     fecha_baja: hoy,
     sucursal: 'MCBO',
     departamento_origen: 'SIN ASIGNAR',
-    ultimo_responsable: '',
+    ultimo_responsable: 'SIN ASIGNAR',
     tipo: 'PC',
-    marca: '',
+    marca: 'DELL',
     modelo: '',
     serial: '',
     especificaciones_rescatables: '',
@@ -176,16 +207,28 @@ function getInitialForm(tabla, registro) {
 }
 
 const TITULOS = {
-  equipos_computo: 'Equipo de Cómputo',
+  equipos_computo: 'Equipo de Cómputo (PC / Laptop)',
   monitores: 'Monitor Externo',
   impresoras: 'Impresora / Multifuncional',
-  red_infraestructura: 'Equipo de Red (Router / Switch / Starlink)',
-  energia_ups: 'Respaldo Eléctrico (UPS / Mini UPS)',
-  camaras_cctv: 'Cámara / DVR / NVR (CCTV)',
+  red_infraestructura: 'Infraestructura de Red / Servidor',
+  energia_ups: 'Energía y Protección (UPS / Regleta)',
+  camaras_cctv: 'Seguridad y Control (Cámara / Biométrico / NVR)',
+  accesorios_movilidad: 'Movilidad / Accesorio / Periférico',
+  stock_consumibles_it: 'Consumible / Cable (Control de Stock)',
   equipos_inactivos: 'Registro de Baja / Inactivo',
 };
 
-export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoPor, onClose, onSaved }) {
+export default function ITActivoFormModal({
+  tabla,
+  registro,
+  equipos,
+  directorio,
+  responsablesInventario = [],
+  marcasExistentes = [],
+  ejecutadoPor,
+  onClose,
+  onSaved,
+}) {
   const [form, setForm] = useState(() => getInitialForm(tabla, registro));
   const [saving, setSaving] = useState(false);
   const esEdicion = Boolean(registro?.id);
@@ -216,16 +259,20 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
         payload.ram_gb = parseInt(payload.ram_gb || 0, 10) || 0;
         payload.disco_gb = parseInt(payload.disco_gb || 0, 10) || 0;
         payload.frecuencia_dias = parseInt(payload.frecuencia_dias || 180, 10) || 180;
-      } else if (tabla !== 'equipos_inactivos') {
+      } else if (tabla === 'stock_consumibles_it') {
+        payload.stock_mcbo = parseInt(payload.stock_mcbo || 0, 10) || 0;
+        payload.stock_campo_boscan = parseInt(payload.stock_campo_boscan || 0, 10) || 0;
+        payload.stock_minimo = parseInt(payload.stock_minimo || 2, 10) || 0;
+      } else if (tabla !== 'equipos_inactivos' && tabla !== 'accesorios_movilidad') {
         payload.frecuencia_dias = parseInt(payload.frecuencia_dias || getFrecuenciaDefault(tabla), 10);
       }
 
       if (esEdicion) {
-        await updateActivo(tabla, registro.id, payload);
+        await updateActivo(tabla, registro.id, payload, registro, ejecutadoPor);
         toast.success('Activo actualizado correctamente');
       } else {
         const created = await createActivo(tabla, payload, ejecutadoPor);
-        const cod = created.id_activo || created.id_monitor || created.id_impresora || created.id_camara || created.id_baja;
+        const cod = created.id_activo || created.id_monitor || created.id_impresora || created.id_camara || created.codigo || created.id_baja;
         toast.success(`Activo creado: ${cod}`);
       }
       onSaved();
@@ -247,8 +294,8 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
             </h3>
             <div style={{ fontSize: '0.73rem', color: 'var(--it-text-subtle)', marginTop: 2 }}>
               {esEdicion
-                ? 'Actualiza las especificaciones o datos de custodia.'
-                : 'Si dejas el código vacío, el sistema autogenerará el correlativo y registrará en bitácora.'}
+                ? 'Si cambias la Gerencia, Responsable o Sede, el movimiento se guardará automáticamente en la bitácora.'
+                : 'Si dejas el código vacío, el sistema autogenerará el correlativo oficial y lo registrará en bitácora.'}
             </div>
           </div>
           <button type="button" className="it-btn it-btn-icon" onClick={onClose}>
@@ -261,8 +308,8 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
             {tabla === 'equipos_computo' && (
               <div className="it-form-grid-3">
                 <div className="it-field">
-                  <label>ID Activo (Auto si vacío)</label>
-                  <input className="it-input" value={form.id_activo || ''} onChange={(e) => setField('id_activo', e.target.value)} placeholder="TC-MCBO-011 / TC-CB-027" disabled={esEdicion} />
+                  <label>ID Activo (Auto TC-PC / TC-LAP)</label>
+                  <input className="it-input" value={form.id_activo || ''} onChange={(e) => setField('id_activo', e.target.value)} placeholder="TC-PC-001 / TC-LAP-001" disabled={esEdicion} />
                 </div>
                 <div className="it-field">
                   <label>Sucursal *</label>
@@ -275,17 +322,14 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                   <input type="date" className="it-input" value={form.fecha_registro || ''} onChange={(e) => setField('fecha_registro', e.target.value)} />
                 </div>
 
-                <div className="it-field">
-                  <label>Departamento</label>
-                  <input list="it-dptos-list" className="it-input" value={form.departamento || ''} onChange={(e) => setField('departamento', e.target.value)} />
-                  <datalist id="it-dptos-list">
-                    {DEPARTAMENTOS_IT.map((d) => <option key={d} value={d} />)}
-                  </datalist>
-                </div>
-                <div className="it-field">
-                  <label>Responsable / Custodio</label>
-                  <input className="it-input" value={form.responsable || ''} onChange={(e) => setField('responsable', e.target.value)} placeholder="Nombre completo" />
-                </div>
+                <ITAsignacionSelect
+                  departamento={form.departamento}
+                  responsable={form.responsable}
+                  onChangeDepartamento={(v) => setField('departamento', v)}
+                  onChangeResponsable={(v) => setField('responsable', v)}
+                  directorio={directorio}
+                  responsablesInventario={responsablesInventario}
+                />
                 <div className="it-field">
                   <label>Hostname</label>
                   <input className="it-input" value={form.hostname || ''} onChange={(e) => setField('hostname', e.target.value)} placeholder="Ej. TC-DELL30" />
@@ -299,7 +343,7 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                 </div>
                 <div className="it-field">
                   <label>Marca</label>
-                  <input className="it-input" value={form.marca || ''} onChange={(e) => setField('marca', e.target.value)} placeholder="DELL, HP, LENOVO..." />
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
                 </div>
                 <div className="it-field">
                   <label>Modelo</label>
@@ -375,8 +419,8 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                   <input className="it-input" value={form.mac_wifi || ''} onChange={(e) => setField('mac_wifi', e.target.value)} />
                 </div>
                 <div className="it-field">
-                  <label>Teclado / Mouse</label>
-                  <input className="it-input" value={form.teclado || ''} onChange={(e) => setField('teclado', e.target.value)} placeholder="Teclado..." />
+                  <label>Teclado</label>
+                  <input className="it-input" value={form.teclado || ''} onChange={(e) => setField('teclado', e.target.value)} />
                 </div>
 
                 <div className="it-field">
@@ -412,7 +456,7 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
             {tabla === 'monitores' && (
               <div className="it-form-grid">
                 <div className="it-field">
-                  <label>ID Monitor (Auto si vacío)</label>
+                  <label>ID Monitor (Auto TC-MON)</label>
                   <input className="it-input" value={form.id_monitor || ''} onChange={(e) => setField('id_monitor', e.target.value)} placeholder="TC-MON-018" disabled={esEdicion} />
                 </div>
                 <div className="it-field">
@@ -421,15 +465,14 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                     {SUCURSALES_IT.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>
-                <div className="it-field">
-                  <label>Departamento</label>
-                  <input list="it-dptos-mon" className="it-input" value={form.departamento || ''} onChange={(e) => setField('departamento', e.target.value)} />
-                  <datalist id="it-dptos-mon">{DEPARTAMENTOS_IT.map((d) => <option key={d} value={d} />)}</datalist>
-                </div>
-                <div className="it-field">
-                  <label>Responsable</label>
-                  <input className="it-input" value={form.responsable || ''} onChange={(e) => setField('responsable', e.target.value)} />
-                </div>
+                <ITAsignacionSelect
+                  departamento={form.departamento}
+                  responsable={form.responsable}
+                  onChangeDepartamento={(v) => setField('departamento', v)}
+                  onChangeResponsable={(v) => setField('responsable', v)}
+                  directorio={directorio}
+                  responsablesInventario={responsablesInventario}
+                />
                 <div className="it-field">
                   <label>Equipo Asociado (PC/Laptop)</label>
                   <select className="it-select" value={form.equipo_asociado_id || ''} onChange={(e) => setField('equipo_asociado_id', e.target.value)}>
@@ -447,7 +490,7 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                 </div>
                 <div className="it-field">
                   <label>Marca</label>
-                  <input className="it-input" value={form.marca || ''} onChange={(e) => setField('marca', e.target.value)} />
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
                 </div>
                 <div className="it-field">
                   <label>Tamaño (Pulgadas)</label>
@@ -474,7 +517,7 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
             {tabla === 'impresoras' && (
               <div className="it-form-grid">
                 <div className="it-field">
-                  <label>ID Impresora (Auto si vacío)</label>
+                  <label>ID Impresora (Auto TC-IMP)</label>
                   <input className="it-input" value={form.id_impresora || ''} onChange={(e) => setField('id_impresora', e.target.value)} placeholder="TC-IMP-015" disabled={esEdicion} />
                 </div>
                 <div className="it-field">
@@ -483,15 +526,15 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                     {SUCURSALES_IT.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>
-                <div className="it-field">
-                  <label>Departamento</label>
-                  <input list="it-dptos-imp" className="it-input" value={form.departamento || ''} onChange={(e) => setField('departamento', e.target.value)} />
-                  <datalist id="it-dptos-imp">{DEPARTAMENTOS_IT.map((d) => <option key={d} value={d} />)}</datalist>
-                </div>
-                <div className="it-field">
-                  <label>Responsable / Usuario</label>
-                  <input className="it-input" value={form.responsable_usuario || ''} onChange={(e) => setField('responsable_usuario', e.target.value)} />
-                </div>
+                <ITAsignacionSelect
+                  departamento={form.departamento}
+                  responsable={form.responsable_usuario}
+                  onChangeDepartamento={(v) => setField('departamento', v)}
+                  onChangeResponsable={(v) => setField('responsable_usuario', v)}
+                  directorio={directorio}
+                  responsablesInventario={responsablesInventario}
+                  labelResponsable="Responsable / Usuario"
+                />
                 <div className="it-field">
                   <label>Equipo Asociado</label>
                   <select className="it-select" value={form.equipo_asociado_id || ''} onChange={(e) => setField('equipo_asociado_id', e.target.value)}>
@@ -509,7 +552,7 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                 </div>
                 <div className="it-field">
                   <label>Marca</label>
-                  <input className="it-input" value={form.marca || ''} onChange={(e) => setField('marca', e.target.value)} />
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
                 </div>
                 <div className="it-field">
                   <label>Modelo</label>
@@ -542,7 +585,7 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
             {tabla === 'red_infraestructura' && (
               <div className="it-form-grid">
                 <div className="it-field">
-                  <label>ID Activo (Auto TC-RED)</label>
+                  <label>ID Activo (Auto TC-RED/SW/AP/STK/SRV)</label>
                   <input className="it-input" value={form.id_activo || ''} onChange={(e) => setField('id_activo', e.target.value)} disabled={esEdicion} />
                 </div>
                 <div className="it-field">
@@ -562,11 +605,12 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                   <input className="it-input" value={form.ubicacion_nodo || ''} onChange={(e) => setField('ubicacion_nodo', e.target.value)} placeholder="Ej. NODO PRINCIPAL / RACK 1" />
                 </div>
                 <div className="it-field">
-                  <label>Marca / Modelo</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input className="it-input" style={{ flex: 1 }} value={form.marca || ''} onChange={(e) => setField('marca', e.target.value)} placeholder="Marca" />
-                    <input className="it-input" style={{ flex: 1 }} value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
-                  </div>
+                  <label>Marca</label>
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
+                </div>
+                <div className="it-field">
+                  <label>Modelo</label>
+                  <input className="it-input" value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
                 </div>
                 <div className="it-field">
                   <label>IP de Gestión / Serial</label>
@@ -584,17 +628,16 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                   <input className="it-input" value={form.ssid_red || ''} onChange={(e) => setField('ssid_red', e.target.value)} />
                 </div>
                 <div className="it-field">
-                  <label>Respaldo Mini UPS</label>
-                  <input className="it-input" value={form.respaldo_mini_ups || ''} onChange={(e) => setField('respaldo_mini_ups', e.target.value)} />
-                </div>
-                <div className="it-field">
-                  <label>Estado</label>
-                  <select className="it-select" value={form.estado} onChange={(e) => setField('estado', e.target.value)}>
-                    {ESTADOS_OPERATIVO.map((e) => <option key={e} value={e}>{e}</option>)}
-                  </select>
+                  <label>Respaldo Mini UPS / Estado</label>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input className="it-input" style={{ flex: 1 }} value={form.respaldo_mini_ups || ''} onChange={(e) => setField('respaldo_mini_ups', e.target.value)} />
+                    <select className="it-select" style={{ flex: 1 }} value={form.estado} onChange={(e) => setField('estado', e.target.value)}>
+                      {ESTADOS_OPERATIVO.map((e) => <option key={e} value={e}>{e}</option>)}
+                    </select>
+                  </div>
                 </div>
                 <div className="it-field full">
-                  <label>Credenciales de Acceso (Se mostrarán ocultas en Ficha Técnica)</label>
+                  <label>Credenciales de Acceso (Ocultas en Ficha Técnica)</label>
                   <input className="it-input" value={form.credenciales_acceso || ''} onChange={(e) => setField('credenciales_acceso', e.target.value)} placeholder="Ej. WiFi: Total2026* | Admin: ..." />
                 </div>
                 <div className="it-field full">
@@ -614,7 +657,7 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
             {tabla === 'energia_ups' && (
               <div className="it-form-grid">
                 <div className="it-field">
-                  <label>ID Activo (Auto TC-UPS)</label>
+                  <label>ID Activo (Auto TC-UPS / TC-PRT)</label>
                   <input className="it-input" value={form.id_activo || ''} onChange={(e) => setField('id_activo', e.target.value)} disabled={esEdicion} />
                 </div>
                 <div className="it-field">
@@ -630,15 +673,6 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                   </select>
                 </div>
                 <div className="it-field">
-                  <label>Departamento</label>
-                  <input list="it-dptos-ups" className="it-input" value={form.departamento || ''} onChange={(e) => setField('departamento', e.target.value)} />
-                  <datalist id="it-dptos-ups">{DEPARTAMENTOS_IT.map((d) => <option key={d} value={d} />)}</datalist>
-                </div>
-                <div className="it-field">
-                  <label>Responsable / Puesto</label>
-                  <input className="it-input" value={form.responsable_equipo || ''} onChange={(e) => setField('responsable_equipo', e.target.value)} />
-                </div>
-                <div className="it-field">
                   <label>Equipo Asociado (Opcional)</label>
                   <select className="it-select" value={form.equipo_asociado_id || ''} onChange={(e) => setField('equipo_asociado_id', e.target.value)}>
                     <option value="">— Sin equipo vinculado —</option>
@@ -647,12 +681,22 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                     ))}
                   </select>
                 </div>
+                <ITAsignacionSelect
+                  departamento={form.departamento}
+                  responsable={form.responsable_equipo}
+                  onChangeDepartamento={(v) => setField('departamento', v)}
+                  onChangeResponsable={(v) => setField('responsable_equipo', v)}
+                  directorio={directorio}
+                  responsablesInventario={responsablesInventario}
+                  labelResponsable="Responsable / Puesto"
+                />
                 <div className="it-field">
-                  <label>Marca / Modelo</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input className="it-input" style={{ flex: 1 }} value={form.marca || ''} onChange={(e) => setField('marca', e.target.value)} placeholder="Marca" />
-                    <input className="it-input" style={{ flex: 1 }} value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
-                  </div>
+                  <label>Marca</label>
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
+                </div>
+                <div className="it-field">
+                  <label>Modelo</label>
+                  <input className="it-input" value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
                 </div>
                 <div className="it-field">
                   <label>Capacidad (VA/W) / Tomas</label>
@@ -675,11 +719,11 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                     {ESTADOS_OPERATIVO.map((e) => <option key={e} value={e}>{e}</option>)}
                   </select>
                 </div>
-                <div className="it-field">
+                <div className="it-field full">
                   <label>Último Mtto. / Frecuencia (días)</label>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <input type="date" className="it-input" style={{ flex: 1 }} value={form.ultimo_mtto || ''} onChange={(e) => setField('ultimo_mtto', e.target.value)} />
-                    <input type="number" className="it-input" style={{ width: 80 }} value={form.frecuencia_dias ?? 180} onChange={(e) => setField('frecuencia_dias', e.target.value)} />
+                    <input type="number" className="it-input" style={{ width: 95 }} value={form.frecuencia_dias ?? 180} onChange={(e) => setField('frecuencia_dias', e.target.value)} />
                   </div>
                 </div>
                 <div className="it-field full">
@@ -692,11 +736,11 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
             {tabla === 'camaras_cctv' && (
               <div className="it-form-grid">
                 <div className="it-field">
-                  <label>ID Cámara / NVR (Auto TC-CAM / TC-NVR)</label>
+                  <label>ID Equipo (Auto TC-CMR / TC-HLL / TC-NVR)</label>
                   <input className="it-input" value={form.id_camara || ''} onChange={(e) => setField('id_camara', e.target.value)} disabled={esEdicion} />
                 </div>
                 <div className="it-field">
-                  <label>Tipo de Equipo CCTV</label>
+                  <label>Tipo de Equipo</label>
                   <select className="it-select" value={form.tipo} onChange={(e) => setField('tipo', e.target.value)}>
                     {TIPOS_CAMARA.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
@@ -712,11 +756,12 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                   <input className="it-input" value={form.zona_ubicacion || ''} onChange={(e) => setField('zona_ubicacion', e.target.value)} placeholder="Ej. Portón Principal / Almacén 1 / Patio Vacuum" required />
                 </div>
                 <div className="it-field">
-                  <label>Marca / Modelo</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input className="it-input" style={{ flex: 1 }} value={form.marca || ''} onChange={(e) => setField('marca', e.target.value)} placeholder="DAHUA, HIKVISION..." />
-                    <input className="it-input" style={{ flex: 1 }} value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
-                  </div>
+                  <label>Marca</label>
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
+                </div>
+                <div className="it-field">
+                  <label>Modelo</label>
+                  <input className="it-input" value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
                 </div>
                 <div className="it-field">
                   <label>Serial</label>
@@ -743,13 +788,14 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                   </div>
                 </div>
                 <div className="it-field">
-                  <label>Respaldo UPS / Estado</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input className="it-input" style={{ flex: 1 }} value={form.respaldo_ups || ''} onChange={(e) => setField('respaldo_ups', e.target.value)} placeholder="UPS Rack" />
-                    <select className="it-select" style={{ flex: 1 }} value={form.estado} onChange={(e) => setField('estado', e.target.value)}>
-                      {ESTADOS_CAMARA.map((e) => <option key={e} value={e}>{e}</option>)}
-                    </select>
-                  </div>
+                  <label>Respaldo UPS</label>
+                  <input className="it-input" value={form.respaldo_ups || ''} onChange={(e) => setField('respaldo_ups', e.target.value)} placeholder="UPS Rack" />
+                </div>
+                <div className="it-field">
+                  <label>Estado</label>
+                  <select className="it-select" value={form.estado} onChange={(e) => setField('estado', e.target.value)}>
+                    {ESTADOS_CAMARA.map((e) => <option key={e} value={e}>{e}</option>)}
+                  </select>
                 </div>
                 <div className="it-field full">
                   <label>Credenciales de Acceso (Ocultas en Ficha Técnica)</label>
@@ -769,10 +815,113 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
               </div>
             )}
 
+            {tabla === 'accesorios_movilidad' && (
+              <div className="it-form-grid">
+                <div className="it-field">
+                  <label>ID Activo (Auto TC-CLL/PRY/TCL/MOU...)</label>
+                  <input className="it-input" value={form.id_activo || ''} onChange={(e) => setField('id_activo', e.target.value)} placeholder="Autogenerado según categoría" disabled={esEdicion} />
+                </div>
+                <div className="it-field">
+                  <label>Categoría *</label>
+                  <select className="it-select" value={form.categoria} onChange={(e) => setField('categoria', e.target.value)}>
+                    {CATEGORIAS_ACCESORIOS_MOVILIDAD.map((c) => (
+                      <option key={c.sigla} value={c.sigla}>{c.sigla} — {c.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="it-field">
+                  <label>Sucursal</label>
+                  <select className="it-select" value={form.sucursal} onChange={(e) => setField('sucursal', e.target.value)}>
+                    {SUCURSALES_IT.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div className="it-field">
+                  <label>Equipo Asociado (Opcional)</label>
+                  <select className="it-select" value={form.equipo_asociado_id || ''} onChange={(e) => setField('equipo_asociado_id', e.target.value)}>
+                    <option value="">— Sin equipo vinculado —</option>
+                    {(equipos || []).map((eq) => (
+                      <option key={eq.id} value={eq.id}>{eq.id_activo} — {eq.responsable}</option>
+                    ))}
+                  </select>
+                </div>
+                <ITAsignacionSelect
+                  departamento={form.departamento}
+                  responsable={form.responsable}
+                  onChangeDepartamento={(v) => setField('departamento', v)}
+                  onChangeResponsable={(v) => setField('responsable', v)}
+                  directorio={directorio}
+                  responsablesInventario={responsablesInventario}
+                />
+                <div className="it-field">
+                  <label>Marca</label>
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
+                </div>
+                <div className="it-field">
+                  <label>Modelo</label>
+                  <input className="it-input" value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
+                </div>
+                <div className="it-field">
+                  <label>Serial / IMEI</label>
+                  <input className="it-input" value={form.serial || ''} onChange={(e) => setField('serial', e.target.value)} />
+                </div>
+                <div className="it-field">
+                  <label>Estado</label>
+                  <select className="it-select" value={form.estado} onChange={(e) => setField('estado', e.target.value)}>
+                    {ESTADOS_OPERATIVO.map((e) => <option key={e} value={e}>{e}</option>)}
+                  </select>
+                </div>
+                <div className="it-field full">
+                  <label>Detalle (Línea / Capacidad / Voltaje)</label>
+                  <input className="it-input" value={form.detalle_adicional || ''} onChange={(e) => setField('detalle_adicional', e.target.value)} placeholder="Ej. 0414-0000000 / 64GB / 19.5V 65W" />
+                </div>
+                <div className="it-field full">
+                  <label>Observaciones</label>
+                  <textarea rows={2} className="it-textarea" value={form.observaciones || ''} onChange={(e) => setField('observaciones', e.target.value)} />
+                </div>
+              </div>
+            )}
+
+            {tabla === 'stock_consumibles_it' && (
+              <div className="it-form-grid">
+                <div className="it-field">
+                  <label>Código de Lote *</label>
+                  <input className="it-input" value={form.codigo || ''} onChange={(e) => setField('codigo', e.target.value.toUpperCase())} placeholder="TC-CBL-HDMI" required disabled={esEdicion} />
+                </div>
+                <div className="it-field">
+                  <label>Sigla *</label>
+                  <input className="it-input" value={form.sigla || ''} onChange={(e) => setField('sigla', e.target.value.toUpperCase())} placeholder="CBL-HDMI" required />
+                </div>
+                <div className="it-field full">
+                  <label>Nombre del Consumible / Cable *</label>
+                  <input className="it-input" value={form.nombre || ''} onChange={(e) => setField('nombre', e.target.value)} required />
+                </div>
+                <div className="it-field">
+                  <label>Stock MCBO</label>
+                  <input type="number" min={0} className="it-input" value={form.stock_mcbo ?? 0} onChange={(e) => setField('stock_mcbo', e.target.value)} />
+                </div>
+                <div className="it-field">
+                  <label>Stock Campo Boscán</label>
+                  <input type="number" min={0} className="it-input" value={form.stock_campo_boscan ?? 0} onChange={(e) => setField('stock_campo_boscan', e.target.value)} />
+                </div>
+                <div className="it-field">
+                  <label>Stock Mínimo (Alerta)</label>
+                  <input type="number" min={0} className="it-input" value={form.stock_minimo ?? 2} onChange={(e) => setField('stock_minimo', e.target.value)} />
+                </div>
+                <div className="it-field">
+                  <label>Unidad</label>
+                  <input className="it-input" value={form.unidad || 'UND'} onChange={(e) => setField('unidad', e.target.value)} />
+                </div>
+                <div className="it-field full">
+                  <label>Descripción</label>
+                  <textarea rows={2} className="it-textarea" value={form.descripcion || ''} onChange={(e) => setField('descripcion', e.target.value)} />
+                </div>
+              </div>
+            )}
+
             {tabla === 'equipos_inactivos' && (
               <div className="it-form-grid">
                 <div className="it-field">
-                  <label>ID Baja (Auto si vacío)</label>
+                  <label>ID Baja (Auto TC-INA)</label>
                   <input className="it-input" value={form.id_baja || ''} onChange={(e) => setField('id_baja', e.target.value)} disabled={esEdicion} />
                 </div>
                 <div className="it-field">
@@ -791,27 +940,31 @@ export default function ITActivoFormModal({ tabla, registro, equipos, ejecutadoP
                     {DISPOSICIONES_BAJA.map((d) => <option key={d} value={d}>{d}</option>)}
                   </select>
                 </div>
+                <ITAsignacionSelect
+                  departamento={form.departamento_origen}
+                  responsable={form.ultimo_responsable}
+                  onChangeDepartamento={(v) => setField('departamento_origen', v)}
+                  onChangeResponsable={(v) => setField('ultimo_responsable', v)}
+                  directorio={directorio}
+                  responsablesInventario={responsablesInventario}
+                  labelDepartamento="Departamento Origen"
+                  labelResponsable="Último Responsable"
+                />
                 <div className="it-field">
-                  <label>Departamento Origen</label>
-                  <input className="it-input" value={form.departamento_origen || ''} onChange={(e) => setField('departamento_origen', e.target.value)} />
+                  <label>Tipo</label>
+                  <input className="it-input" value={form.tipo || ''} onChange={(e) => setField('tipo', e.target.value)} placeholder="PC, MONITOR..." />
                 </div>
                 <div className="it-field">
-                  <label>Último Responsable</label>
-                  <input className="it-input" value={form.ultimo_responsable || ''} onChange={(e) => setField('ultimo_responsable', e.target.value)} />
+                  <label>Marca</label>
+                  <ITMarcaSelect tabla={tabla} value={form.marca} onChange={(v) => setField('marca', v)} marcasExistentes={marcasExistentes} />
                 </div>
                 <div className="it-field">
-                  <label>Tipo / Marca</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input className="it-input" style={{ flex: 1 }} value={form.tipo || ''} onChange={(e) => setField('tipo', e.target.value)} placeholder="PC, MONITOR..." />
-                    <input className="it-input" style={{ flex: 1 }} value={form.marca || ''} onChange={(e) => setField('marca', e.target.value)} placeholder="Marca" />
-                  </div>
+                  <label>Modelo</label>
+                  <input className="it-input" value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
                 </div>
                 <div className="it-field">
-                  <label>Modelo / Serial</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input className="it-input" style={{ flex: 1 }} value={form.modelo || ''} onChange={(e) => setField('modelo', e.target.value)} placeholder="Modelo" />
-                    <input className="it-input" style={{ flex: 1 }} value={form.serial || ''} onChange={(e) => setField('serial', e.target.value)} placeholder="Serial" />
-                  </div>
+                  <label>Serial</label>
+                  <input className="it-input" value={form.serial || ''} onChange={(e) => setField('serial', e.target.value)} placeholder="Serial" />
                 </div>
                 <div className="it-field full">
                   <label>Especificaciones Rescatables</label>

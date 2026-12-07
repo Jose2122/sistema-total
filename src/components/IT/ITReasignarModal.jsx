@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { X, ArrowLeftRight, UserMinus } from 'lucide-react';
-import { SUCURSALES_IT, DEPARTAMENTOS_IT, ESTATUS_EQUIPO, ACTA_ESTADOS } from '../../constants/itConstants';
+import { SUCURSALES_IT, ESTATUS_EQUIPO, ACTA_ESTADOS } from '../../constants/itConstants';
 import { reasignarEquipo } from '../../services/itService';
+import ITAsignacionSelect from './ITAsignacionSelect';
 
-export default function ITReasignarModal({ equipo, ejecutadoPor, onClose, onSaved }) {
+export default function ITReasignarModal({ equipo, directorio, responsablesInventario, ejecutadoPor, onClose, onSaved }) {
   const [responsable, setResponsable] = useState(equipo.responsable || '');
   const [departamento, setDepartamento] = useState(equipo.departamento || 'SIN ASIGNAR');
   const [sucursal, setSucursal] = useState(equipo.sucursal || 'MCBO');
@@ -95,23 +96,22 @@ export default function ITReasignarModal({ equipo, ejecutadoPor, onClose, onSave
                 </select>
               </div>
               <div className="it-field">
-                <label>Nuevo Responsable</label>
-                <input className="it-input" value={responsable} onChange={(e) => setResponsable(e.target.value)} placeholder="Nombre del nuevo custodio o SIN ASIGNAR" />
-              </div>
-
-              <div className="it-field">
-                <label>Departamento</label>
-                <input list="it-reasign-dptos" className="it-input" value={departamento} onChange={(e) => setDepartamento(e.target.value)} />
-                <datalist id="it-reasign-dptos">
-                  {DEPARTAMENTOS_IT.map((d) => <option key={d} value={d} />)}
-                </datalist>
-              </div>
-              <div className="it-field">
                 <label>Sucursal / Sede</label>
                 <select className="it-select" value={sucursal} onChange={(e) => setSucursal(e.target.value)}>
                   {SUCURSALES_IT.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
+
+              <ITAsignacionSelect
+                departamento={departamento}
+                responsable={responsable}
+                onChangeDepartamento={setDepartamento}
+                onChangeResponsable={setResponsable}
+                directorio={directorio}
+                responsablesInventario={responsablesInventario}
+                labelDepartamento="Gerencia / Departamento"
+                labelResponsable="Persona a Asignar"
+              />
 
               <div className="it-field">
                 <label>Nuevo Estatus</label>

@@ -1,7 +1,7 @@
 import { supabase } from '../supabaseClient';
 import * as XLSX from 'xlsx';
 import { subirArchivoAVps } from './uploadService';
-import { getHoyISO, sumarDiasISO, getFrecuenciaDefault } from '../constants/itConstants';
+import { getHoyISO, sumarDiasISO, getFrecuenciaDefault, CLASIFICACIONES_IT_BASE } from '../constants/itConstants';
 
 const TABLAS_IT = [
   'equipos_computo',
@@ -10,6 +10,8 @@ const TABLAS_IT = [
   'red_infraestructura',
   'energia_ups',
   'camaras_cctv',
+  'accesorios_movilidad',
+  'stock_consumibles_it',
   'equipos_inactivos',
   'bitacora_movimientos',
 ];
@@ -24,21 +26,25 @@ function esTablaInexistente(error) {
 }
 
 /**
- * Obtiene todo el inventario IT (8 tablas) en paralelo.
+ * Obtiene todo el inventario IT (10 tablas) en paralelo.
+ * Si las 2 tablas nuevas de v3 (accesorios_movilidad / stock_consumibles_it) aún no existen,
+ * devuelve needsMigrationV3: true sin bloquear las tablas existentes.
  */
 export async function fetchAllITData() {
-  const [eqRes, monRes, impRes, redRes, upsRes, camRes, inaRes, bitRes] = await Promise.all([
+  const [eqRes, monRes, impRes, redRes, upsRes, camRes, accRes, stockRes, inaRes, bitRes] = await Promise.all([
     supabase.from('equipos_computo').select('*').order('id_activo', { ascending: true }),
     supabase.from('monitores').select('*').order('id_monitor', { ascending: true }),
     supabase.from('impresoras').select('*').order('id_impresora', { ascending: true }),
     supabase.from('red_infraestructura').select('*').order('id_activo', { ascending: true }),
     supabase.from('energia_ups').select('*').order('id_activo', { ascending: true }),
     supabase.from('camaras_cctv').select('*').order('id_camara', { ascending: true }),
+    supabase.from('accesorios_movilidad').select('*').order('id_activo', { ascending: true }),
+    supabase.from('stock_consumibles_it').select('*').order('codigo', { ascending: true }),
     supabase.from('equipos_inactivos').select('*').order('fecha_baja', { ascending: false }),
     supabase.from('bitacora_movimientos').select('*').order('fecha', { ascending: false }).limit(500),
   ]);
 
-  const errors = [
+  const coreErrors = [
     eqRes.error,
     monRes.error,
     impRes.error,
@@ -49,33 +55,41 @@ export async function fetchAllITData() {
     bitRes.error,
   ].filter(Boolean);
 
-  if (errors.some(esTablaInexistente)) {
+  if (coreErrors.some(esTablaInexistente)) {
     return {
       needsMigration: true,
+      needsMigrationV3: false,
       equipos: [],
       monitores: [],
       impresoras: [],
       redInfra: [],
       energiaUps: [],
       camaras: [],
+      accesorios: [],
+      stockConsumibles: [],
       inactivos: [],
       bitacora: [],
-      error: errors[0],
+      error: coreErrors[0],
     };
   }
 
-  if (errors.length > 0) {
-    throw errors[0];
+  if (coreErrors.length > 0) {
+    throw coreErrors[0];
   }
+
+  const v3Missing = esTablaInexistente(accRes.error) || esTablaInexistente(stockRes.error);
 
   return {
     needsMigration: false,
+    needsMigrationV3: v3Missing,
     equipos: eqRes.data || [],
     monitores: monRes.data || [],
     impresoras: impRes.data || [],
     redInfra: redRes.data || [],
     energiaUps: upsRes.data || [],
     camaras: camRes.data || [],
+    accesorios: v3Missing ? [] : accRes.data || [],
+    stockConsumibles: v3Missing ? [] : stockRes.data || [],
     inactivos: inaRes.data || [],
     bitacora: bitRes.data || [],
   };
@@ -162,9 +176,41 @@ export async function createActivo(tabla, payload, ejecutadoPor = 'COORDINACIÓN
 }
 
 /**
- * Actualiza un activo existente.
+ * Obtiene el directorio de personal y gerencias desde SITC para filtros de asignación.
  */
-export async function updateActivo(tabla, id, payload) {
+export async function fetchDirectorioPersonalIT() {
+  const [perfRes, gerRes] = await Promise.all([
+    supabase.from('perfiles').select('id, nombre, apellido, departamento, gerencia_id, rol, activo').eq('activo', true).order('nombre', { ascending: true }),
+    supabase.from('cat_gerencias').select('id, nombre').order('nombre', { ascending: true }),
+  ]);
+
+  const gerenciasMap = new Map((gerRes.data || []).map((g) => [String(g.id), g.nombre]));
+  const personas = (perfRes.data || []).map((p) => {
+    const nombreCompleto = `${p.nombre || ''} ${p.apellido || ''}`.trim().toUpperCase();
+    const gerencia = (p.gerencia_id && gerenciasMap.get(String(p.gerencia_id))) || p.departamento || 'SIN ASIGNAR';
+    return {
+      id: p.id,
+      nombre: nombreCompleto,
+      departamento: (p.departamento || gerencia || 'SIN ASIGNAR').toUpperCase(),
+      gerencia: String(gerencia || 'SIN ASIGNAR').toUpperCase(),
+    };
+  }).filter((p) => p.nombre);
+
+  const gerencias = Array.from(
+    new Set([
+      ...(gerRes.data || []).map((g) => String(g.nombre || '').toUpperCase()).filter(Boolean),
+      ...personas.map((p) => p.departamento).filter(Boolean),
+    ])
+  ).sort();
+
+  return { personas, gerencias };
+}
+
+/**
+ * Actualiza un activo existente. Si cambió responsable, departamento o sucursal,
+ * registra automáticamente el movimiento en bitacora_movimientos.
+ */
+export async function updateActivo(tabla, id, payload, registroPrevio = null, ejecutadoPor = 'COORDINACIÓN IT') {
   const cleanPayload = { ...payload };
   delete cleanPayload.id;
   delete cleanPayload.created_at;
@@ -178,6 +224,52 @@ export async function updateActivo(tabla, id, payload) {
 
   const { data, error } = await supabase.from(tabla).update(cleanPayload).eq('id', id).select().single();
   if (error) throw error;
+
+  if (registroPrevio && tabla !== 'stock_consumibles_it') {
+    const prevResp =
+      registroPrevio.responsable ||
+      registroPrevio.responsable_usuario ||
+      registroPrevio.responsable_equipo ||
+      registroPrevio.ubicacion_nodo ||
+      registroPrevio.zona_ubicacion ||
+      '';
+    const newResp =
+      data.responsable ||
+      data.responsable_usuario ||
+      data.responsable_equipo ||
+      data.ubicacion_nodo ||
+      data.zona_ubicacion ||
+      '';
+    const prevDpto = registroPrevio.departamento || '';
+    const newDpto = data.departamento || '';
+    const prevSuc = registroPrevio.sucursal || '';
+    const newSuc = data.sucursal || '';
+
+    if (prevResp !== newResp || prevDpto !== newDpto || prevSuc !== newSuc) {
+      const codigo = data.id_activo || data.id_monitor || data.id_impresora || data.id_camara || data.id_baja;
+      const tipoMov =
+        prevSuc && newSuc && prevSuc !== newSuc
+          ? 'TRASLADO DE SEDE'
+          : !newResp || newResp === 'SIN ASIGNAR'
+            ? 'DEVOLUCIÓN / EGRESO'
+            : 'ENTREGA / ASIGNACIÓN';
+      try {
+        await registrarBitacora({
+          id_activo: codigo,
+          sucursal: newSuc || 'MCBO',
+          tipo_movimiento: tipoMov,
+          usuario_anterior: prevResp || 'SIN ASIGNAR',
+          usuario_nuevo: newResp || 'SIN ASIGNAR',
+          departamento: newDpto || 'SIN ASIGNAR',
+          motivo_detalle: `Actualización de asignación / especificaciones en ${tabla.replace(/_/g, ' ')}`,
+          ejecutado_por: ejecutadoPor,
+        });
+      } catch (errBit) {
+        console.warn('[itService] No se pudo registrar cambio en bitácora:', errBit);
+      }
+    }
+  }
+
   return data;
 }
 
@@ -389,6 +481,46 @@ export async function darDeBajaActivo(tabla, activo, datosBaja, ejecutadoPor = '
   });
 
   return bajaRow;
+}
+
+/**
+ * Ajusta el stock de un consumible/cable por sede (+ Entrada o - Salida) y deja traza en bitácora.
+ */
+export async function ajustarStockConsumible(
+  item,
+  { sucursal = 'MCBO', tipo = 'ENTRADA', cantidad = 1, motivo = '', destinatario = 'ALMACÉN IT' },
+  ejecutadoPor = 'COORDINACIÓN IT'
+) {
+  const cant = Math.max(1, parseInt(cantidad, 10) || 1);
+  const delta = tipo === 'SALIDA' ? -cant : cant;
+  const col = sucursal === 'CAMPO BOSCAN' ? 'stock_campo_boscan' : 'stock_mcbo';
+  const actual = Number(item[col] || 0);
+  const nuevo = Math.max(0, actual + delta);
+
+  const { data, error } = await supabase
+    .from('stock_consumibles_it')
+    .update({ [col]: nuevo, updated_at: new Date().toISOString() })
+    .eq('id', item.id)
+    .select()
+    .single();
+  if (error) throw error;
+
+  try {
+    await registrarBitacora({
+      id_activo: item.codigo,
+      sucursal,
+      tipo_movimiento: tipo === 'SALIDA' ? 'ENTREGA / ASIGNACIÓN' : 'CENSO INICIAL',
+      usuario_anterior: tipo === 'SALIDA' ? 'STOCK IT' : 'PROVEEDOR / INGRESO',
+      usuario_nuevo: destinatario || 'STOCK IT',
+      departamento: 'CONSUMIBLES / CABLES',
+      motivo_detalle: `${tipo === 'SALIDA' ? 'Salida' : 'Entrada'} de ${cant} ${item.unidad || 'UND'} de ${item.nombre} (${actual} → ${nuevo}). ${motivo || ''}`.trim(),
+      ejecutado_por: ejecutadoPor,
+    });
+  } catch (errBit) {
+    console.warn('[itService] No se pudo registrar ajuste de stock en bitácora:', errBit);
+  }
+
+  return data;
 }
 
 /**
@@ -868,6 +1000,8 @@ export function exportarInventarioITExcel({
   redInfra,
   energiaUps,
   camaras,
+  accesorios,
+  stockConsumibles,
   inactivos,
   bitacora,
 }) {
@@ -1022,6 +1156,48 @@ export function exportarInventarioITExcel({
     'Camaras_CCTV'
   );
 
+  if (accesorios?.length) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        accesorios.map((a) => ({
+          'ID Activo': a.id_activo,
+          'Fecha Registro': a.fecha_registro,
+          Sucursal: a.sucursal,
+          Categoría: a.categoria,
+          Departamento: a.departamento,
+          Responsable: a.responsable,
+          'ID Equipo Asociado': eqById.get(a.equipo_asociado_id) || 'N/A',
+          Marca: a.marca,
+          Modelo: a.modelo,
+          Serial: a.serial,
+          'Detalle Adicional': a.detalle_adicional || '',
+          Estado: a.estado,
+        }))
+      ),
+      'Movilidad_y_Accesorios'
+    );
+  }
+
+  if (stockConsumibles?.length) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        stockConsumibles.map((s) => ({
+          Código: s.codigo,
+          Sigla: s.sigla,
+          Descripción: s.nombre,
+          'Stock MCBO': s.stock_mcbo,
+          'Stock Campo Boscán': s.stock_campo_boscan,
+          'Stock Total': (s.stock_mcbo || 0) + (s.stock_campo_boscan || 0),
+          'Stock Mínimo': s.stock_minimo,
+          Unidad: s.unidad,
+        }))
+      ),
+      'Stock_Consumibles'
+    );
+  }
+
   XLSX.utils.book_append_sheet(
     wb,
     XLSX.utils.json_to_sheet(
@@ -1062,6 +1238,127 @@ export function exportarInventarioITExcel({
   );
 
   XLSX.writeFile(wb, `Inventario_IT_TotalClean_${getHoyISO()}.xlsx`);
+}
+
+const CLASIF_LOCAL_KEY = 'sitc_it_clasificaciones_custom';
+
+function leerClasifLocal() {
+  try {
+    const raw = localStorage.getItem(CLASIF_LOCAL_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Obtiene las clasificaciones vigentes (desde Supabase clasificaciones_it, o fallback base + localStorage).
+ */
+export async function fetchClasificacionesIT() {
+  const { data, error } = await supabase
+    .from('clasificaciones_it')
+    .select('*')
+    .eq('activa', true)
+    .order('es_base', { ascending: false })
+    .order('created_at', { ascending: true });
+
+  if (error && esTablaInexistente(error)) {
+    const custom = leerClasifLocal();
+    return {
+      source: 'local',
+      items: [
+        ...CLASIFICACIONES_IT_BASE.map((c, idx) => ({ ...c, id: `base-${idx}` })),
+        ...custom,
+      ],
+    };
+  }
+  if (error) throw error;
+  return { source: 'supabase', items: data || [] };
+}
+
+/**
+ * Crea una nueva clasificación vigente en Supabase (o localStorage si la tabla aún no existe).
+ * Si tipo_control === 'STOCK', también la crea en stock_consumibles_it si la tabla existe.
+ */
+export async function createClasificacionIT(payload) {
+  const sigla = String(payload.sigla || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').trim();
+  const tipoControl = payload.tipo_control === 'STOCK' ? 'STOCK' : 'INDIVIDUAL';
+  const formato =
+    payload.formato_codigo?.trim() ||
+    (tipoControl === 'STOCK' ? `TC-${sigla}` : `TC-${sigla}-###`);
+  const ejemplo =
+    payload.ejemplo_o_control?.trim() ||
+    (tipoControl === 'STOCK' ? 'Control por Lote / Stock' : `TC-${sigla}-001`);
+  const tablaDestino =
+    payload.tabla_destino ||
+    (tipoControl === 'STOCK' ? 'stock_consumibles_it' : 'accesorios_movilidad');
+
+  const row = {
+    grupo: payload.grupo || 'Movilidad y Periféricos',
+    nombre: String(payload.nombre || '').trim(),
+    sigla,
+    formato_codigo: formato,
+    ejemplo_o_control: ejemplo,
+    tipo_control: tipoControl,
+    tabla_destino: tablaDestino,
+    glosario: String(payload.glosario || '').trim(),
+    es_base: false,
+    activa: true,
+  };
+
+  const { data, error } = await supabase.from('clasificaciones_it').insert(row).select().single();
+
+  let savedRow = data;
+  if (error && esTablaInexistente(error)) {
+    const custom = leerClasifLocal();
+    if (custom.some((c) => c.sigla === sigla) || CLASIFICACIONES_IT_BASE.some((c) => c.sigla === sigla)) {
+      throw new Error(`Ya existe una clasificación con la sigla "${sigla}".`);
+    }
+    savedRow = { ...row, id: `local-${Date.now()}` };
+    localStorage.setItem(CLASIF_LOCAL_KEY, JSON.stringify([...custom, savedRow]));
+  } else if (error) {
+    throw error;
+  }
+
+  // Si es Control por Lote / Stock, darlo de alta automáticamente en stock_consumibles_it
+  if (tipoControl === 'STOCK') {
+    try {
+      await supabase
+        .from('stock_consumibles_it')
+        .upsert(
+          {
+            codigo: formato,
+            sigla,
+            nombre: row.nombre,
+            descripcion: row.glosario,
+            stock_mcbo: 0,
+            stock_campo_boscan: 0,
+            stock_minimo: 2,
+            unidad: 'UND',
+          },
+          { onConflict: 'codigo', ignoreDuplicates: true }
+        );
+    } catch {
+      // ignorar si stock_consumibles_it aún no fue migrada
+    }
+  }
+
+  return savedRow;
+}
+
+/**
+ * Elimina una clasificación personalizada (no permite borrar las base).
+ */
+export async function deleteClasificacionIT(item) {
+  if (item.es_base) throw new Error('Las clasificaciones base del sistema no se pueden eliminar.');
+  if (String(item.id || '').startsWith('local-')) {
+    const next = leerClasifLocal().filter((c) => c.id !== item.id);
+    localStorage.setItem(CLASIF_LOCAL_KEY, JSON.stringify(next));
+    return true;
+  }
+  const { error } = await supabase.from('clasificaciones_it').delete().eq('id', item.id);
+  if (error) throw error;
+  return true;
 }
 
 export { TABLAS_IT };

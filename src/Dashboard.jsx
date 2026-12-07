@@ -860,6 +860,22 @@ function Dashboard() {
     );
   }
 
+  const esSesionGerente = (() => {
+    if (!usuario) return false;
+    const rolLower = (usuario.rol || '').toLowerCase();
+    const cargoLower = (usuario.cargo || '').toLowerCase();
+    const cap = usuario.capacidades || {};
+    return (
+      rolLower.includes('gerente') ||
+      cargoLower.includes('gerente') ||
+      rolLower.includes('director') ||
+      cargoLower.includes('director') ||
+      cap.puede_aprobar_proyecto === true ||
+      cap.puede_aprobar_area === true ||
+      cap.puede_aprobar_final === true
+    );
+  })();
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', overflow: 'hidden', backgroundColor: '#f1f5f9', fontFamily: '"Inter", sans-serif' }}>
 
@@ -899,28 +915,30 @@ function Dashboard() {
 
         {/* LADO DERECHO: Utilidades */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {/* Botón directo a SITC Móvil */}
-          <button
-            onClick={() => navigate('/movil')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: 'rgba(14, 165, 233, 0.15)',
-              color: '#38bdf8',
-              border: '1px solid rgba(14, 165, 233, 0.35)',
-              borderRadius: '10px',
-              padding: '5px 10px',
-              fontSize: '0.72rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease'
-            }}
-            title="Abrir SITC Móvil para teléfonos"
-          >
-            <Smartphone size={14} />
-            <span>{isMobile ? 'Móvil' : 'SITC Móvil'}</span>
-          </button>
+          {/* Botón directo a SITC Móvil (solo sesiones de gerentes) */}
+          {esSesionGerente && (
+            <button
+              onClick={() => navigate('/movil')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: 'rgba(14, 165, 233, 0.15)',
+                color: '#38bdf8',
+                border: '1px solid rgba(14, 165, 233, 0.35)',
+                borderRadius: '10px',
+                padding: '5px 10px',
+                fontSize: '0.72rem',
+                fontWeight: '700',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease'
+              }}
+              title="Abrir SITC Móvil para teléfonos"
+            >
+              <Smartphone size={14} />
+              <span>{isMobile ? 'Móvil' : 'SITC Móvil'}</span>
+            </button>
+          )}
 
           {/* Indicador de Nube/Sincronización */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.65rem', fontWeight: '700', color: '#60a5fa', letterSpacing: '0.5px' }} title="Conectado a Supabase">
@@ -1082,14 +1100,16 @@ function Dashboard() {
                      <div style={{ fontSize: '0.75rem', fontWeight: '700', color: '#1e293b', marginTop: '2px' }}>{usuario.correo}</div>
                    </div>
  
-                   <div 
-                    className="user-dropdown-item"
-                    onClick={() => navigate('/movil')}
-                    style={{ color: '#0284c7', cursor: 'pointer', padding: '8px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: '600', borderBottom: '1px solid #f1f5f9' }}
-                  >
-                    <Smartphone size={16} />
-                    <span>Ir a SITC Móvil</span>
-                  </div>
+                   {esSesionGerente && (
+                     <div 
+                      className="user-dropdown-item"
+                      onClick={() => navigate('/movil')}
+                      style={{ color: '#0284c7', cursor: 'pointer', padding: '8px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: '600', borderBottom: '1px solid #f1f5f9' }}
+                    >
+                      <Smartphone size={16} />
+                      <span>Ir a SITC Móvil</span>
+                    </div>
+                   )}
 
                   <div 
                      className="user-dropdown-item"

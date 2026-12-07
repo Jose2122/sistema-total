@@ -8,6 +8,7 @@ import {
   Wrench,
   FileCheck2,
   History,
+  BookMarked,
   Sun,
   Moon,
   RefreshCw,
@@ -17,7 +18,7 @@ import {
   Database,
   CheckCircle2,
 } from 'lucide-react';
-import { fetchAllITData, exportarInventarioITExcel } from './services/itService';
+import { fetchAllITData, fetchDirectorioPersonalIT, exportarInventarioITExcel } from './services/itService';
 import { calcularSemaforoMtto } from './constants/itConstants';
 import ITDashboard from './components/IT/ITDashboard';
 import ITInventario from './components/IT/ITInventario';
@@ -26,6 +27,7 @@ import ITActaEntrega from './components/IT/ITActaEntrega';
 import ITEtiquetasPrint from './components/IT/ITEtiquetasPrint';
 import ITBitacora from './components/IT/ITBitacora';
 import ITImportadorExcel from './components/IT/ITImportadorExcel';
+import ITClasificacionesGlosario from './components/IT/ITClasificacionesGlosario';
 import './GestionIT.css';
 
 const SUBMODULOS = [
@@ -33,6 +35,7 @@ const SUBMODULOS = [
   { id: 'it_inventario', label: 'Inventario de Activos', icon: Laptop },
   { id: 'it_mantenimiento', label: 'Mantenimientos', icon: Wrench },
   { id: 'it_documentos', label: 'Actas y Etiquetas', icon: FileCheck2 },
+  { id: 'it_clasificaciones', label: 'Clasificaciones y Glosario', icon: BookMarked },
   { id: 'it_bitacora', label: 'Bitácora e Importación', icon: History },
 ];
 
@@ -51,25 +54,39 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
 
   const [data, setData] = useState({
     needsMigration: false,
+    needsMigrationV3: false,
     equipos: [],
     monitores: [],
     impresoras: [],
     redInfra: [],
     energiaUps: [],
     camaras: [],
+    accesorios: [],
+    stockConsumibles: [],
     inactivos: [],
     bitacora: [],
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [directorio, setDirectorio] = useState({ personas: [], gerencias: [] });
+  const [activoDeepLink, setActivoDeepLink] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('activo') || '';
+    } catch {
+      return '';
+    }
+  });
   const [actaEquipoId, setActaEquipoId] = useState('');
   const [filtroRapidoInv, setFiltroRapidoInv] = useState(null);
 
   useEffect(() => {
-    if (seccionInicial && SUBMODULOS.some((s) => s.id === seccionInicial)) {
+    if (activoDeepLink) {
+      setSubmodulo('it_inventario');
+    } else if (seccionInicial && SUBMODULOS.some((s) => s.id === seccionInicial)) {
       setSubmodulo(seccionInicial);
     }
-  }, [seccionInicial]);
+  }, [seccionInicial, activoDeepLink]);
 
   const toggleTheme = () => {
     const next = theme === 'light' ? 'dark' : 'light';
@@ -98,6 +115,9 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
 
   useEffect(() => {
     cargarDatos(false);
+    fetchDirectorioPersonalIT()
+      .then((dir) => setDirectorio(dir))
+      .catch((err) => console.warn('[GestionIT] Directorio personal no disponible:', err));
   }, [cargarDatos]);
 
   const ejecutadoPor = useMemo(() => {
@@ -117,6 +137,7 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
       redInfra: data.redInfra.filter((r) => r.sucursal === sedeGlobal),
       energiaUps: data.energiaUps.filter((r) => r.sucursal === sedeGlobal),
       camaras: data.camaras.filter((r) => r.sucursal === sedeGlobal),
+      accesorios: (data.accesorios || []).filter((r) => r.sucursal === sedeGlobal),
       inactivos: data.inactivos.filter((r) => r.sucursal === sedeGlobal),
       bitacora: data.bitacora.filter((r) => r.sucursal === sedeGlobal),
     };
@@ -240,7 +261,7 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
 
   const cambiarSubmodulo = (id) => {
     setSubmodulo(id);
-    if (onCambiarSeccion) onCambiarSeccion(id);
+    if (onCambiarSeccion && id !== 'it_clasificaciones') onCambiarSeccion(id);
   };
 
   const abrirActaParaEquipo = (idActivo) => {
@@ -422,9 +443,13 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
             {submodulo === 'it_inventario' && (
               <ITInventario
                 data={dataFiltrada}
+                allData={data}
                 allEquipos={data.equipos}
+                directorio={directorio}
                 ejecutadoPor={ejecutadoPor}
                 filtroRapido={filtroRapidoInv}
+                activoDeepLink={activoDeepLink}
+                onDeepLinkHandled={() => setActivoDeepLink('')}
                 onReload={() => cargarDatos(true)}
                 onGenerarActa={abrirActaParaEquipo}
               />
@@ -475,9 +500,22 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
                     redInfra={dataFiltrada.redInfra}
                     energiaUps={dataFiltrada.energiaUps}
                     camaras={dataFiltrada.camaras}
+                    accesorios={dataFiltrada.accesorios}
+                    bitacora={data.bitacora}
                   />
                 )}
               </div>
+            )}
+
+            {submodulo === 'it_clasificaciones' && (
+              <ITClasificacionesGlosario
+                data={dataFiltrada}
+                onIrInventario={(filtro) => {
+                  setFiltroRapidoInv(filtro ? { ...filtro, ts: Date.now() } : null);
+                  cambiarSubmodulo('it_inventario');
+                }}
+                onReload={() => cargarDatos(true)}
+              />
             )}
 
             {submodulo === 'it_bitacora' && (
