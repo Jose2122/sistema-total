@@ -42,7 +42,18 @@ export default function ITMantenimientoPanel({ semaforo, alertas, ejecutadoPor, 
   return (
     <div>
       {/* Resumen Semáforo */}
-      <div className="it-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
+      <div className="it-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+        <div className="it-kpi-card" onClick={() => setFiltroEstado('SIN_MTTO')} style={{ cursor: 'pointer' }}>
+          <div className="it-kpi-top">
+            <span className="it-kpi-label">Sin Mantenimiento</span>
+            <div className="it-kpi-icon" style={{ background: 'rgba(234, 88, 12, 0.14)', color: '#EA580C' }}>
+              <AlertTriangle size={17} />
+            </div>
+          </div>
+          <div className="it-kpi-value" style={{ color: '#EA580C' }}>{alertas.sinMtto || 0}</div>
+          <div className="it-kpi-sub">Nunca han recibido mtto. preventivo</div>
+        </div>
+
         <div className="it-kpi-card" onClick={() => setFiltroEstado('VENCIDO')} style={{ cursor: 'pointer' }}>
           <div className="it-kpi-top">
             <span className="it-kpi-label">Mantenimientos Vencidos</span>
@@ -142,6 +153,7 @@ export default function ITMantenimientoPanel({ semaforo, alertas, ejecutadoPor, 
 
         <select className="it-select" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
           <option value="TODOS">Todos los estados</option>
+          <option value="SIN_MTTO">Sin mantenimiento registrado</option>
           <option value="VENCIDO">Vencidos</option>
           <option value="PROXIMO">Próximos ≤ 30 días</option>
           <option value="VIGENTE">Vigentes</option>
@@ -193,9 +205,11 @@ export default function ITMantenimientoPanel({ semaforo, alertas, ejecutadoPor, 
                       <div style={{ fontWeight: 700 }}>{item.responsable || 'SIN ASIGNAR'}</div>
                       <div style={{ fontSize: '0.7rem', color: 'var(--it-text-subtle)' }}>{item.departamento}</div>
                     </td>
-                    <td>{formatearFecha(item.ultimo_mtto)}</td>
+                    <td>{item.ultimo_mtto ? formatearFecha(item.ultimo_mtto) : <span style={{ color: 'var(--it-text-subtle)', fontStyle: 'italic' }}>Sin registro</span>}</td>
                     <td>{item.frecuencia_dias}d</td>
-                    <td style={{ fontWeight: 700 }}>{formatearFecha(item.proximo_mtto)}</td>
+                    <td style={{ fontWeight: 700 }}>
+                      {item.proximo_mtto ? formatearFecha(item.proximo_mtto) : <span style={{ color: '#EA580C' }}>Pendiente</span>}
+                    </td>
                     <td><span className={`it-badge ${item.semaforo.tone}`}>{item.semaforo.label}</span></td>
                     <td style={{ textAlign: 'right' }}>
                       <button

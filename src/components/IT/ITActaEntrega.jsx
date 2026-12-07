@@ -6,6 +6,30 @@ import { Printer, FileDown, Upload, ExternalLink, CheckCircle2 } from 'lucide-re
 import { CLAUSULA_ACTA_ENTREGA, getHoyISO, formatearFecha } from '../../constants/itConstants';
 import { adjuntarActaFirmada } from '../../services/itService';
 
+async function cargarImagenConDimensiones(url) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const dataUrl = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    if (!dataUrl) return null;
+    const dims = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve({ width: img.naturalWidth || 1, height: img.naturalHeight || 1 });
+      img.onerror = () => resolve({ width: 2.2, height: 1 });
+      img.src = dataUrl;
+    });
+    return { dataUrl, ...dims };
+  } catch {
+    return null;
+  }
+}
+
 export default function ITActaEntrega({
   equipos,
   monitores,
@@ -20,7 +44,6 @@ export default function ITActaEntrega({
   const [cedula, setCedula] = useState('V-');
   const [cargo, setCargo] = useState('');
   const [fechaEmision, setFechaEmision] = useState(getHoyISO());
-  const [nroActaManual, setNroActaManual] = useState('');
   const [subiendo, setSubiendo] = useState(false);
 
   useEffect(() => {
@@ -42,72 +65,110 @@ export default function ITActaEntrega({
     };
   }, [equipo, monitores, impresoras, energiaUps]);
 
-  const nroActaMostrar = nroActaManual.trim() || equipo?.nro_acta || `ACTA-${equipo?.id_activo || ''}`;
-
-  const handleDescargarPDF = () => {
+  const handleDescargarPDF = async () => {
     if (!equipo) return;
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+    const logoInfo = await cargarImagenConDimensiones('/logo.png');
 
-    doc.setFillColor(15, 23, 42);
-    doc.rect(0, 0, 216, 24, 'F');
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(13);
-    doc.setFont('helvetica', 'bold');
-    doc.text('TOTAL CLEAN, C.A.', 14, 10);
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    doc.text('ACTA DE ENTREGA Y RESPONSABILIDAD DE ACTIVOS IT', 14, 16);
-    doc.setFontSize(9);
-    doc.text(`ID Activo: ${equipo.id_activo}  |  Fecha: ${formatearFecha(fechaEmision)}`, 14, 21);
+    // Encabezado limpio fondo blanco (ahorro de tinta en impresión B/N)
+    const headerTop = 10;
+    const headerHeight = 20;
+    let titleX = 14;
+
+    if (logoInfo?.dataUrl) {
+      const targetH = 15;
+      const ratio = logoInfo.width / logoInfo.height;
+      const targetW = Math.min(42, targetH * ratio);
+      const finalH = targetW / ratio;
+      const logoY = headerTop + (headerHeight - finalH) / 2;
+      doc.addImage(logoInfo.dataUrl, 'PNG', 14, logoY, targetW, finalH);
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.3);
+      doc.line(14 + targetW + 4, headerTop + 2, 14 + targetW + 4, headerTop + headerHeight - 2);
+      titleX = 14 + targetW + 8;
+    }
 
     doc.setTextColor(15, 23, 42);
-    autoTable(doc, {
-      startY: 30,
-      head: [['1. DATOS DEL COLABORADOR Y UBICACIÓN', '', '', '']],
-      body: [
-        ['Responsable Asignado', equipo.responsable || 'SIN ASIGNAR', 'Sucursal / Sede', equipo.sucursal],
-        ['Departamento', equipo.departamento || 'SIN ASIGNAR', 'Nro. de Acta', nroActaMostrar],
-        ['Cédula de Identidad', cedula || 'V-________________', 'Cargo', cargo || '_______________________'],
-      ],
+    doc.setFontSize(10.5);
+    doc.setFont('helvetica', 'bold');
+    doc.text('ACTA DE ENTREGA Y RESPONSABILIDAD', titleX, headerTop + 8);
+    doc.setFontSize(8.8);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text('DE ACTIVOS IT  •  TOTAL CLEAN, C.A.', titleX, headerTop + 13.5);
+
+    // Bloque metadatos derecha (borde fino, fondo blanco)
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(154, headerTop + 1.5, 48, 16, 1.5, 1.5, 'S');
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(8.2);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`ID Activo: ${equipo.id_activo}`, 157.5, headerTop + 7.8);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+    doc.text(`Fecha Emisión: ${formatearFecha(fechaEmision)}`, 157.5, headerTop + 13.8);
+
+    // Línea separadora fina bajo encabezado
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.65);
+    doc.line(14, headerTop + headerHeight + 2, 202, headerTop + headerHeight + 2);
+
+    const commonTable = {
       theme: 'grid',
-      headStyles: { fillColor: [29, 78, 216], textColor: 255, fontSize: 9 },
-      styles: { fontSize: 8.5, cellPadding: 2.5 },
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40 }, 2: { fontStyle: 'bold', cellWidth: 35 } },
+      styles: { fontSize: 8.3, cellPadding: 2.6, lineColor: [203, 213, 225], lineWidth: 0.25, textColor: [15, 23, 42] },
+      headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8.4 },
+    };
+
+    autoTable(doc, {
+      ...commonTable,
+      startY: headerTop + headerHeight + 7,
+      head: [[{ content: '1. DATOS DEL COLABORADOR Y UBICACIÓN', colSpan: 4 }]],
+      body: [
+        ['Responsable', equipo.responsable || 'SIN ASIGNAR', 'Sucursal / Sede', equipo.sucursal],
+        ['Departamento', equipo.departamento || 'SIN ASIGNAR', 'Cédula', cedula || 'V-________________'],
+        ['Cargo', cargo || '_______________________', 'Condición de Entrega', equipo.estatus],
+      ],
+      columnStyles: {
+        0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 34 },
+        2: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 36 },
+      },
     });
 
     autoTable(doc, {
+      ...commonTable,
       startY: doc.lastAutoTable.finalY + 5,
-      head: [['2. ESPECIFICACIONES DEL EQUIPO PRINCIPAL', '', '', '']],
+      head: [[{ content: '2. ESPECIFICACIONES DEL EQUIPO PRINCIPAL', colSpan: 4 }]],
       body: [
-        ['Tipo de Equipo', equipo.tipo, 'Hostname en Red', equipo.hostname],
-        ['Marca / Fabricante', equipo.marca, 'Modelo', equipo.modelo],
-        ['Serial del Equipo', equipo.serial_equipo, 'Condición Entrega', equipo.estatus],
+        ['Tipo', equipo.tipo, 'Hostname', equipo.hostname],
+        ['Marca / Modelo', `${equipo.marca} ${equipo.modelo}`, 'Serial', equipo.serial_equipo],
         ['Procesador', equipo.procesador, 'Memoria RAM', `${equipo.ram_gb} GB ${equipo.tipo_ram}`],
         ['Almacenamiento', `${equipo.disco_gb} GB ${equipo.tipo_disco}`, 'Sistema Operativo', equipo.sistema_operativo],
         ['MAC Ethernet', equipo.mac_ethernet, 'MAC Wi-Fi', equipo.mac_wifi],
       ],
-      theme: 'grid',
-      headStyles: { fillColor: [15, 118, 110], textColor: 255, fontSize: 9 },
-      styles: { fontSize: 8.5, cellPadding: 2.5 },
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 40 }, 2: { fontStyle: 'bold', cellWidth: 35 } },
+      columnStyles: {
+        0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 34 },
+        2: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 36 },
+      },
     });
 
     const monTexto =
       perifericos.monitores.length > 0
         ? perifericos.monitores.map((m) => `${m.id_monitor}: ${m.marca} ${m.tamano_pulgadas} (S/N: ${m.serial_monitor})`).join(' | ')
-        : 'N/A';
+        : 'Ninguno';
     const impTexto =
       perifericos.impresoras.length > 0
         ? perifericos.impresoras.map((i) => `${i.id_impresora}: ${i.marca} ${i.modelo} (S/N: ${i.serial_impresora})`).join(' | ')
-        : 'N/A';
+        : 'Ninguna';
     const upsTexto =
       perifericos.ups.length > 0
         ? perifericos.ups.map((u) => `${u.id_activo}: ${u.marca} ${u.modelo} (${u.capacidad_va})`).join(' | ')
-        : 'N/A';
+        : 'Ninguno';
 
     autoTable(doc, {
+      ...commonTable,
       startY: doc.lastAutoTable.finalY + 5,
-      head: [['3. PERIFÉRICOS Y ACCESORIOS ASOCIADOS AL PUESTO', '']],
+      head: [[{ content: '3. PERIFÉRICOS Y ACCESORIOS ASOCIADOS AL PUESTO', colSpan: 2 }]],
       body: [
         ['Teclado', equipo.teclado || 'N/A'],
         ['Mouse', equipo.mouse || 'N/A'],
@@ -116,30 +177,40 @@ export default function ITActaEntrega({
         ['Impresora(s) Asociada(s)', impTexto],
         ['Estado Batería', equipo.estado_bateria || 'N/A'],
       ],
-      theme: 'grid',
-      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 9 },
-      styles: { fontSize: 8.5, cellPadding: 2.5 },
-      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 48 } },
+      columnStyles: {
+        0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 46 },
+      },
     });
 
-    const yClausula = doc.lastAutoTable.finalY + 8;
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
-    doc.text('4. CLÁUSULA DE CUSTODIA Y CONFORMIDAD', 14, yClausula);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    const lines = doc.splitTextToSize(CLAUSULA_ACTA_ENTREGA, 188);
-    doc.text(lines, 14, yClausula + 5);
+    const yClausula = doc.lastAutoTable.finalY + 7;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(14, yClausula, 188, 26, 'FD');
+    doc.setFillColor(15, 23, 42);
+    doc.rect(14, yClausula, 1.5, 26, 'F');
 
-    const yFirmas = yClausula + 34;
-    doc.line(20, yFirmas, 95, yFirmas);
-    doc.line(120, yFirmas, 195, yFirmas);
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(8.4);
+    doc.setFont('helvetica', 'bold');
+    doc.text('4. CLÁUSULA DE CUSTODIA Y FIRMAS DE CONFORMIDAD', 19, yClausula + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    const lines = doc.splitTextToSize(CLAUSULA_ACTA_ENTREGA, 179);
+    doc.text(lines, 19, yClausula + 11.5);
+
+    const yFirmas = yClausula + 46;
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.4);
+    doc.line(22, yFirmas, 94, yFirmas);
+    doc.line(122, yFirmas, 194, yFirmas);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.text('RECIBIDO CONFORME (FIRMA Y CÉDULA)', 57.5, yFirmas + 5, { align: 'center' });
-    doc.text('ENTREGADO POR (SOPORTE IT / TOTAL CLEAN)', 157.5, yFirmas + 5, { align: 'center' });
+    doc.text('RECIBIDO CONFORME (FIRMA Y CÉDULA)', 58, yFirmas + 5, { align: 'center' });
+    doc.text('ENTREGADO POR (SOPORTE IT / TOTAL CLEAN)', 158, yFirmas + 5, { align: 'center' });
     doc.setFont('helvetica', 'normal');
-    doc.text(equipo.responsable || '', 57.5, yFirmas + 10, { align: 'center' });
+    doc.setTextColor(71, 85, 105);
+    doc.text(equipo.responsable || '', 58, yFirmas + 9.5, { align: 'center' });
+    doc.text('Coordinación de Optimización de Procesos / IT', 158, yFirmas + 9.5, { align: 'center' });
 
     doc.save(`Acta_Entrega_${equipo.id_activo}.pdf`);
     toast.success(`PDF generado: Acta_Entrega_${equipo.id_activo}.pdf`);
@@ -150,7 +221,7 @@ export default function ITActaEntrega({
     if (!file || !equipo) return;
     setSubiendo(true);
     try {
-      await adjuntarActaFirmada(equipo.id, file, equipo.id_activo, nroActaMostrar);
+      await adjuntarActaFirmada(equipo.id, file, equipo.id_activo, `ACTA-${equipo.id_activo}`);
       toast.success(`Acta firmada adjuntada para ${equipo.id_activo}`);
       onReload();
     } catch (err) {
@@ -159,6 +230,39 @@ export default function ITActaEntrega({
       setSubiendo(false);
       e.target.value = '';
     }
+  };
+
+  const thStyle = {
+    background: '#f8fafc',
+    color: '#334155',
+    fontWeight: 700,
+    padding: '7px 10px',
+    border: '1px solid #cbd5e1',
+    textAlign: 'left',
+    fontSize: '0.76rem',
+    width: '19%',
+  };
+
+  const tdStyle = {
+    background: '#ffffff',
+    color: '#0f172a',
+    padding: '7px 10px',
+    border: '1px solid #cbd5e1',
+    fontSize: '0.78rem',
+    width: '31%',
+  };
+
+  const sectionBar = {
+    background: '#f1f5f9',
+    color: '#0f172a',
+    borderLeft: '3px solid #0f172a',
+    borderTop: '1px solid #cbd5e1',
+    borderRight: '1px solid #cbd5e1',
+    padding: '6px 12px',
+    fontSize: '0.73rem',
+    fontWeight: 800,
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
   };
 
   return (
@@ -193,13 +297,6 @@ export default function ITActaEntrega({
           value={cargo}
           onChange={(e) => setCargo(e.target.value)}
           placeholder="Cargo del colaborador"
-        />
-        <input
-          className="it-input"
-          style={{ width: 130 }}
-          value={nroActaManual}
-          onChange={(e) => setNroActaManual(e.target.value)}
-          placeholder="Nro. Acta"
         />
         <input
           type="date"
@@ -246,105 +343,215 @@ export default function ITActaEntrega({
         </div>
       )}
 
-      {/* Vista Previa Imprimible del Acta */}
+      {/* Vista Previa Imprimible del Acta (Fondo Blanco — Ahorro de Tinta) */}
       {!equipo ? (
         <div className="it-panel" style={{ textAlign: 'center', padding: 40, color: 'var(--it-text-subtle)' }}>
           Selecciona un equipo de cómputo para generar su Acta de Entrega.
         </div>
       ) : (
-        <div className="it-acta-sheet it-print-area">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0f172a', paddingBottom: 12, marginBottom: 16 }}>
-            <div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 900, letterSpacing: '0.02em', color: '#0f172a' }}>
-                TOTAL CLEAN, C.A.
-              </div>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1d4ed8', marginTop: 2 }}>
-                ACTA DE ENTREGA Y RESPONSABILIDAD DE ACTIVOS IT
+        <div
+          className="it-acta-sheet it-print-area"
+          style={{ padding: '24px 28px 30px', border: '1px solid #cbd5e1', borderRadius: 10, background: '#ffffff' }}
+        >
+          {/* Encabezado Corporativo Limpio (Ahorro de Tinta B/N) */}
+          <div
+            style={{
+              background: '#ffffff',
+              color: '#0f172a',
+              paddingBottom: 14,
+              marginBottom: 18,
+              borderBottom: '2px solid #0f172a',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 16,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+              <img
+                src="/logo.png"
+                alt="Total Clean, C.A."
+                style={{ height: 48, width: 'auto', objectFit: 'contain', display: 'block' }}
+              />
+              <div style={{ width: 1, height: 38, background: '#cbd5e1' }} />
+              <div>
+                <div style={{ fontSize: '0.96rem', fontWeight: 800, letterSpacing: '0.02em', color: '#0f172a' }}>
+                  ACTA DE ENTREGA Y RESPONSABILIDAD DE ACTIVOS IT
+                </div>
+                <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: 2, fontWeight: 600 }}>
+                  TOTAL CLEAN, C.A.
+                </div>
               </div>
             </div>
-            <div style={{ textAlign: 'right', fontSize: '0.78rem' }}>
-              <div><strong>ID Activo:</strong> <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>{equipo.id_activo}</span></div>
-              <div><strong>Fecha Emisión:</strong> {formatearFecha(fechaEmision)}</div>
-              <div><strong>Nro. Acta:</strong> {nroActaMostrar}</div>
+
+            <div
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #cbd5e1',
+                borderRadius: 6,
+                padding: '7px 13px',
+                fontSize: '0.76rem',
+                lineHeight: 1.6,
+                minWidth: 178,
+              }}
+            >
+              <div>
+                <span style={{ color: '#475569' }}>ID Activo: </span>
+                <strong style={{ fontFamily: 'monospace', color: '#0f172a', fontSize: '0.84rem' }}>{equipo.id_activo}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#475569' }}>Fecha Emisión: </span>
+                <strong style={{ color: '#0f172a' }}>{formatearFecha(fechaEmision)}</strong>
+              </div>
             </div>
           </div>
 
           {/* Sección 1 */}
-          <div style={{ background: '#1d4ed8', color: '#fff', padding: '5px 10px', fontSize: '0.76rem', fontWeight: 800, borderRadius: 4, marginBottom: 8 }}>
-            1. DATOS DEL COLABORADOR Y UBICACIÓN
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 18px', fontSize: '0.8rem', marginBottom: 16 }}>
-            <div><strong>Responsable:</strong> {equipo.responsable || 'SIN ASIGNAR'}</div>
-            <div><strong>Sucursal / Sede:</strong> {equipo.sucursal}</div>
-            <div><strong>Departamento:</strong> {equipo.departamento || 'SIN ASIGNAR'}</div>
-            <div><strong>Cédula:</strong> {cedula || 'V-____________________'}</div>
-            <div><strong>Cargo:</strong> {cargo || '______________________________'}</div>
-            <div><strong>Condición de Entrega:</strong> {equipo.estatus}</div>
+          <div style={{ marginBottom: 16 }}>
+            <div style={sectionBar}>1. Datos del Colaborador y Ubicación</div>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                <tr>
+                  <th style={thStyle}>Responsable</th>
+                  <td style={{ ...tdStyle, fontWeight: 700 }}>{equipo.responsable || 'SIN ASIGNAR'}</td>
+                  <th style={thStyle}>Sucursal / Sede</th>
+                  <td style={tdStyle}>{equipo.sucursal}</td>
+                </tr>
+                <tr>
+                  <th style={thStyle}>Departamento</th>
+                  <td style={tdStyle}>{equipo.departamento || 'SIN ASIGNAR'}</td>
+                  <th style={thStyle}>Cédula</th>
+                  <td style={tdStyle}>{cedula || 'V-____________________'}</td>
+                </tr>
+                <tr>
+                  <th style={thStyle}>Cargo</th>
+                  <td style={tdStyle}>{cargo || '______________________________'}</td>
+                  <th style={thStyle}>Condición Entrega</th>
+                  <td style={tdStyle}>{equipo.estatus}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           {/* Sección 2 */}
-          <div style={{ background: '#0f766e', color: '#fff', padding: '5px 10px', fontSize: '0.76rem', fontWeight: 800, borderRadius: 4, marginBottom: 8 }}>
-            2. ESPECIFICACIONES DEL EQUIPO PRINCIPAL
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 18px', fontSize: '0.8rem', marginBottom: 16 }}>
-            <div><strong>Tipo:</strong> {equipo.tipo}</div>
-            <div><strong>Hostname:</strong> {equipo.hostname}</div>
-            <div><strong>Marca / Modelo:</strong> {equipo.marca} {equipo.modelo}</div>
-            <div><strong>Serial:</strong> <span style={{ fontFamily: 'monospace' }}>{equipo.serial_equipo}</span></div>
-            <div><strong>Procesador:</strong> {equipo.procesador}</div>
-            <div><strong>Memoria RAM:</strong> {equipo.ram_gb} GB {equipo.tipo_ram}</div>
-            <div><strong>Almacenamiento:</strong> {equipo.disco_gb} GB {equipo.tipo_disco}</div>
-            <div><strong>Sistema Operativo:</strong> {equipo.sistema_operativo}</div>
-            <div><strong>MAC Ethernet:</strong> <span style={{ fontFamily: 'monospace' }}>{equipo.mac_ethernet}</span></div>
-            <div><strong>MAC Wi-Fi:</strong> <span style={{ fontFamily: 'monospace' }}>{equipo.mac_wifi}</span></div>
+          <div style={{ marginBottom: 16 }}>
+            <div style={sectionBar}>2. Especificaciones del Equipo Principal</div>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                <tr>
+                  <th style={thStyle}>Tipo</th>
+                  <td style={tdStyle}>{equipo.tipo}</td>
+                  <th style={thStyle}>Hostname</th>
+                  <td style={{ ...tdStyle, fontFamily: 'monospace' }}>{equipo.hostname}</td>
+                </tr>
+                <tr>
+                  <th style={thStyle}>Marca / Modelo</th>
+                  <td style={{ ...tdStyle, fontWeight: 700 }}>{equipo.marca} {equipo.modelo}</td>
+                  <th style={thStyle}>Serial</th>
+                  <td style={{ ...tdStyle, fontFamily: 'monospace' }}>{equipo.serial_equipo}</td>
+                </tr>
+                <tr>
+                  <th style={thStyle}>Procesador</th>
+                  <td style={tdStyle}>{equipo.procesador}</td>
+                  <th style={thStyle}>Memoria RAM</th>
+                  <td style={tdStyle}>{equipo.ram_gb} GB {equipo.tipo_ram}</td>
+                </tr>
+                <tr>
+                  <th style={thStyle}>Almacenamiento</th>
+                  <td style={tdStyle}>{equipo.disco_gb} GB {equipo.tipo_disco}</td>
+                  <th style={thStyle}>Sistema Operativo</th>
+                  <td style={tdStyle}>{equipo.sistema_operativo}</td>
+                </tr>
+                <tr>
+                  <th style={thStyle}>MAC Ethernet</th>
+                  <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.73rem' }}>{equipo.mac_ethernet}</td>
+                  <th style={thStyle}>MAC Wi-Fi</th>
+                  <td style={{ ...tdStyle, fontFamily: 'monospace', fontSize: '0.73rem' }}>{equipo.mac_wifi}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           {/* Sección 3 */}
-          <div style={{ background: '#0f172a', color: '#fff', padding: '5px 10px', fontSize: '0.76rem', fontWeight: 800, borderRadius: 4, marginBottom: 8 }}>
-            3. PERIFÉRICOS Y ACCESORIOS ASOCIADOS AL PUESTO
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.79rem', marginBottom: 18 }}>
-            <div><strong>Teclado:</strong> {equipo.teclado || 'N/A'}</div>
-            <div><strong>Mouse:</strong> {equipo.mouse || 'N/A'}</div>
-            <div>
-              <strong>Monitor(es) Externo(s):</strong>{' '}
-              {perifericos.monitores.length
-                ? perifericos.monitores.map((m) => `${m.id_monitor} (${m.marca} ${m.tamano_pulgadas} • S/N: ${m.serial_monitor})`).join(' | ')
-                : 'Ninguno'}
-            </div>
-            <div>
-              <strong>UPS / Respaldo Eléctrico:</strong>{' '}
-              {perifericos.ups.length
-                ? perifericos.ups.map((u) => `${u.id_activo} (${u.marca} ${u.modelo} • ${u.capacidad_va})`).join(' | ')
-                : 'Ninguno'}
-            </div>
-            <div>
-              <strong>Impresora(s) Asociada(s):</strong>{' '}
-              {perifericos.impresoras.length
-                ? perifericos.impresoras.map((i) => `${i.id_impresora} (${i.marca} ${i.modelo} • S/N: ${i.serial_impresora})`).join(' | ')
-                : 'Ninguna'}
-            </div>
-            <div><strong>Estado Batería:</strong> {equipo.estado_bateria || 'N/A'}</div>
+          <div style={{ marginBottom: 18 }}>
+            <div style={sectionBar}>3. Periféricos y Accesorios Asociados al Puesto</div>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                <tr>
+                  <th style={{ ...thStyle, width: '24%' }}>Teclado</th>
+                  <td style={{ ...tdStyle, width: '76%' }}>{equipo.teclado || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <th style={{ ...thStyle, width: '24%' }}>Mouse</th>
+                  <td style={{ ...tdStyle, width: '76%' }}>{equipo.mouse || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <th style={{ ...thStyle, width: '24%' }}>Monitor(es) Externo(s)</th>
+                  <td style={{ ...tdStyle, width: '76%' }}>
+                    {perifericos.monitores.length
+                      ? perifericos.monitores.map((m) => `${m.id_monitor} (${m.marca} ${m.tamano_pulgadas} • S/N: ${m.serial_monitor})`).join(' | ')
+                      : 'Ninguno'}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...thStyle, width: '24%' }}>UPS / Respaldo Eléctrico</th>
+                  <td style={{ ...tdStyle, width: '76%' }}>
+                    {perifericos.ups.length
+                      ? perifericos.ups.map((u) => `${u.id_activo} (${u.marca} ${u.modelo} • ${u.capacidad_va})`).join(' | ')
+                      : 'Ninguno'}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...thStyle, width: '24%' }}>Impresora(s) Asociada(s)</th>
+                  <td style={{ ...tdStyle, width: '76%' }}>
+                    {perifericos.impresoras.length
+                      ? perifericos.impresoras.map((i) => `${i.id_impresora} (${i.marca} ${i.modelo} • S/N: ${i.serial_impresora})`).join(' | ')
+                      : 'Ninguna'}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...thStyle, width: '24%' }}>Estado Batería</th>
+                  <td style={{ ...tdStyle, width: '76%' }}>{equipo.estado_bateria || 'N/A'}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
-          {/* Sección 4 */}
-          <div style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '10px 14px', borderRadius: 6, fontSize: '0.76rem', lineHeight: 1.55, marginBottom: 42 }}>
-            <div style={{ fontWeight: 800, marginBottom: 4 }}>4. CLÁUSULA DE CUSTODIA Y FIRMAS DE CONFORMIDAD</div>
-            {CLAUSULA_ACTA_ENTREGA}
+          {/* Sección 4: Cláusula y Firmas */}
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #cbd5e1',
+              borderLeft: '3px solid #0f172a',
+              padding: '12px 16px',
+              borderRadius: '0 6px 6px 0',
+              fontSize: '0.76rem',
+              lineHeight: 1.6,
+              textAlign: 'justify',
+              marginBottom: 52,
+            }}
+          >
+            <div style={{ fontWeight: 800, marginBottom: 4, letterSpacing: '0.03em', color: '#0f172a' }}>
+              4. CLÁUSULA DE CUSTODIA Y FIRMAS DE CONFORMIDAD
+            </div>
+            <div style={{ color: '#334155' }}>{CLAUSULA_ACTA_ENTREGA}</div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 36, textAlign: 'center', fontSize: '0.76rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 48, textAlign: 'center', fontSize: '0.75rem', padding: '0 12px' }}>
             <div>
-              <div style={{ borderTop: '1.5px solid #0f172a', paddingTop: 6, fontWeight: 800 }}>
+              <div style={{ borderTop: '1.5px solid #0f172a', paddingTop: 7, fontWeight: 800, color: '#0f172a' }}>
                 RECIBIDO CONFORME (FIRMA Y CÉDULA)
               </div>
-              <div style={{ color: '#475569', marginTop: 2 }}>{equipo.responsable || ''}</div>
+              <div style={{ color: '#475569', marginTop: 3, fontWeight: 600 }}>{equipo.responsable || ''}</div>
             </div>
             <div>
-              <div style={{ borderTop: '1.5px solid #0f172a', paddingTop: 6, fontWeight: 800 }}>
+              <div style={{ borderTop: '1.5px solid #0f172a', paddingTop: 7, fontWeight: 800, color: '#0f172a' }}>
                 ENTREGADO POR (SOPORTE IT / TOTAL CLEAN)
               </div>
-              <div style={{ color: '#475569', marginTop: 2 }}>Coordinación de Optimización de Procesos / IT</div>
+              <div style={{ color: '#475569', marginTop: 3, fontWeight: 600 }}>
+                Coordinación de Optimización de Procesos / IT
+              </div>
             </div>
           </div>
         </div>

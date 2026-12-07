@@ -32,9 +32,10 @@ import { formatearFecha } from '../../constants/itConstants';
 
 const COLORS_FAB = ['#2563EB', '#0F766E', '#6366F1', '#F59E0B', '#64748B', '#EC4899'];
 const COLORS_SEMAFORO = {
-  Vigente: '#10B981',
-  'Próximo <=30d': '#F59E0B',
+  'Sin Mtto.': '#EA580C',
   Vencido: '#EF4444',
+  'Próximo <=30d': '#F59E0B',
+  Vigente: '#10B981',
 };
 
 export default function ITDashboard({ data, semaforo, alertas, theme, onIrInventario, onIrMantenimiento }) {
@@ -100,16 +101,22 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
   // Semáforo consolidado
   const semaforoChart = useMemo(
     () => [
-      { name: 'Vigente', value: alertas.vigentes },
-      { name: 'Próximo <=30d', value: alertas.proximos },
-      { name: 'Vencido', value: alertas.vencidos },
+      { name: 'Sin Mtto.', value: alertas.sinMtto || 0 },
+      { name: 'Vencido', value: alertas.vencidos || 0 },
+      { name: 'Próximo <=30d', value: alertas.proximos || 0 },
+      { name: 'Vigente', value: alertas.vigentes || 0 },
     ],
     [alertas]
   );
 
   const urgentes = useMemo(() => {
     return [...(semaforo || [])]
-      .filter((s) => s.semaforo.estado === 'VENCIDO' || s.semaforo.estado === 'PROXIMO')
+      .filter(
+        (s) =>
+          s.semaforo.estado === 'SIN_MTTO' ||
+          s.semaforo.estado === 'VENCIDO' ||
+          s.semaforo.estado === 'PROXIMO'
+      )
       .sort((a, b) => (a.semaforo.diasRestantes ?? 999) - (b.semaforo.diasRestantes ?? 999))
       .slice(0, 6);
   }, [semaforo]);
@@ -292,23 +299,29 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
             </ResponsiveContainer>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 8 }}>
-            <div style={{ textAlign: 'center', padding: '8px 6px', borderRadius: 10, background: 'var(--it-success-soft)' }}>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--it-success)' }}>{alertas.vigentes}</div>
-              <div style={{ fontSize: '0.67rem', fontWeight: 700, color: 'var(--it-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-                <CheckCircle2 size={11} /> Vigente
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginTop: 8 }}>
+            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'rgba(234, 88, 12, 0.14)' }}>
+              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#EA580C' }}>{alertas.sinMtto || 0}</div>
+              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: '#EA580C', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                <AlertTriangle size={10} /> Sin Mtto.
               </div>
             </div>
-            <div style={{ textAlign: 'center', padding: '8px 6px', borderRadius: 10, background: 'var(--it-warning-soft)' }}>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--it-warning)' }}>{alertas.proximos}</div>
-              <div style={{ fontSize: '0.67rem', fontWeight: 700, color: 'var(--it-warning)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-                <Clock size={11} /> ≤ 30 días
+            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-danger-soft)' }}>
+              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-danger)' }}>{alertas.vencidos}</div>
+              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                <AlertTriangle size={10} /> Vencido
               </div>
             </div>
-            <div style={{ textAlign: 'center', padding: '8px 6px', borderRadius: 10, background: 'var(--it-danger-soft)' }}>
-              <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--it-danger)' }}>{alertas.vencidos}</div>
-              <div style={{ fontSize: '0.67rem', fontWeight: 700, color: 'var(--it-danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-                <AlertTriangle size={11} /> Vencido
+            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-warning-soft)' }}>
+              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-warning)' }}>{alertas.proximos}</div>
+              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-warning)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                <Clock size={10} /> ≤ 30d
+              </div>
+            </div>
+            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-success-soft)' }}>
+              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-success)' }}>{alertas.vigentes}</div>
+              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                <CheckCircle2 size={10} /> Vigente
               </div>
             </div>
           </div>
@@ -347,7 +360,7 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
           <div className="it-panel-header">
             <div>
               <h3 className="it-panel-title">Atención Prioritaria de Mantenimiento</h3>
-              <p className="it-panel-sub">Activos vencidos o a vencer en los próximos 30 días</p>
+              <p className="it-panel-sub">Activos sin mantenimiento registrado, vencidos o próximos (≤ 30 días)</p>
             </div>
             <button type="button" className="it-btn it-btn-sm" onClick={onIrMantenimiento}>
               Ver todos
@@ -388,7 +401,10 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
                       </span>
                     </div>
                     <div style={{ fontSize: '0.7rem', color: 'var(--it-text-subtle)', marginTop: 2 }}>
-                      {item.categoria} • {item.sucursal} • Próx: {formatearFecha(item.proximo_mtto)}
+                      {item.categoria} • {item.sucursal} •{' '}
+                      {item.semaforo.estado === 'SIN_MTTO'
+                        ? 'Sin mantenimiento registrado'
+                        : `Próx: ${formatearFecha(item.proximo_mtto)}`}
                     </div>
                   </div>
                   <span className={`it-badge ${item.semaforo.tone}`}>{item.semaforo.label}</span>

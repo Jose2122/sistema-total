@@ -79,10 +79,21 @@ export async function fetchAllITData() {
 
   const v3Missing = esTablaInexistente(accRes.error) || esTablaInexistente(stockRes.error);
 
+  const codigosConMttoReal = new Set(
+    (bitRes.data || [])
+      .filter((mv) => String(mv.tipo_movimiento || '').toUpperCase().includes('MANTENIMIENTO'))
+      .map((mv) => String(mv.id_activo || '').trim().toUpperCase())
+  );
+
+  const equiposNormalizados = (eqRes.data || []).map((e) => {
+    const tieneMtto = codigosConMttoReal.has(String(e.id_activo || '').trim().toUpperCase());
+    return tieneMtto ? e : { ...e, ultimo_mtto: null, proximo_mtto: null };
+  });
+
   return {
     needsMigration: false,
     needsMigrationV3: v3Missing,
-    equipos: eqRes.data || [],
+    equipos: equiposNormalizados,
     monitores: monRes.data || [],
     impresoras: impRes.data || [],
     redInfra: redRes.data || [],
@@ -130,6 +141,12 @@ export async function createActivo(tabla, payload, ejecutadoPor = 'COORDINACIÓN
   }
   if (cleanPayload.fecha_cambio_bateria === '') {
     cleanPayload.fecha_cambio_bateria = null;
+  }
+  if (cleanPayload.ultimo_mtto === '') {
+    cleanPayload.ultimo_mtto = null;
+  }
+  if (cleanPayload.proximo_mtto === '') {
+    cleanPayload.proximo_mtto = null;
   }
 
   const { data, error } = await supabase.from(tabla).insert(cleanPayload).select().single();
@@ -220,6 +237,12 @@ export async function updateActivo(tabla, id, payload, registroPrevio = null, ej
   }
   if (cleanPayload.fecha_cambio_bateria === '') {
     cleanPayload.fecha_cambio_bateria = null;
+  }
+  if (cleanPayload.ultimo_mtto === '') {
+    cleanPayload.ultimo_mtto = null;
+  }
+  if (cleanPayload.proximo_mtto === '') {
+    cleanPayload.proximo_mtto = null;
   }
 
   const { data, error } = await supabase.from(tabla).update(cleanPayload).eq('id', id).select().single();
@@ -1359,6 +1382,35 @@ export async function deleteClasificacionIT(item) {
   const { error } = await supabase.from('clasificaciones_it').delete().eq('id', item.id);
   if (error) throw error;
   return true;
+}
+
+export function exportarClasificacionesITExcel(clasificaciones = [], conteoPorSigla = {}) {
+  const wb = XLSX.utils.book_new();
+  const rows = (clasificaciones || []).map((c) => ({
+    Grupo: c.grupo || '',
+    Clasificación: c.nombre || '',
+    Sigla: c.sigla || '',
+    'Formato / Código': c.formato_codigo || '',
+    'Ejemplo / Control': c.ejemplo_o_control || '',
+    'Tipo Control': c.tipo_control === 'STOCK' ? 'Control por Lote / Stock' : 'Activo Individual',
+    'Glosario (Qué contempla)': c.glosario || '',
+    'Cantidad Actual': conteoPorSigla[String(c.sigla || '').toUpperCase()] ?? 0,
+    Origen: c.es_base ? 'Estándar Corporativo' : 'Personalizada',
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 28 },
+    { wch: 34 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 24 },
+    { wch: 22 },
+    { wch: 56 },
+    { wch: 16 },
+    { wch: 20 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Clasificaciones_Glosario');
+  XLSX.writeFile(wb, `Clasificaciones_Glosario_IT_TotalClean_${getHoyISO()}.xlsx`);
 }
 
 export { TABLAS_IT };

@@ -238,12 +238,27 @@ export function sumarDiasISO(fechaISO, dias) {
 }
 
 export function calcularSemaforoMtto(proximoMtto, ultimoMtto = null, frecuenciaDias = null) {
+  if (!ultimoMtto && !proximoMtto) {
+    return {
+      estado: 'SIN_MTTO',
+      diasRestantes: -9999,
+      label: 'Sin Mtto.',
+      tone: 'danger',
+      proximoMtto: null,
+    };
+  }
   let fechaObjetivo = proximoMtto;
   if (!fechaObjetivo && ultimoMtto && frecuenciaDias) {
     fechaObjetivo = sumarDiasISO(ultimoMtto, frecuenciaDias);
   }
   if (!fechaObjetivo) {
-    return { estado: 'SIN_FECHA', diasRestantes: null, label: 'Sin fecha', tone: 'neutral' };
+    return {
+      estado: 'SIN_MTTO',
+      diasRestantes: -9999,
+      label: 'Sin Mtto.',
+      tone: 'danger',
+      proximoMtto: null,
+    };
   }
   const hoy = new Date(`${getHoyISO()}T00:00:00`);
   const target = new Date(`${String(fechaObjetivo).slice(0, 10)}T00:00:00`);

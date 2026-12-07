@@ -25,6 +25,7 @@ import {
   MapPin,
   Pencil,
   AlertOctagon,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   calcularSemaforoMtto,
@@ -33,7 +34,7 @@ import {
   ACCESORIO_LABEL_MAP,
   SUCURSALES_IT,
 } from '../../constants/itConstants';
-import { registrarMantenimiento, ajustarStockConsumible } from '../../services/itService';
+import { registrarMantenimiento, ajustarStockConsumible, exportarInventarioITExcel } from '../../services/itService';
 import ITActivoFormModal from './ITActivoFormModal';
 import ITReasignarModal from './ITReasignarModal';
 import ITBajaModal from './ITBajaModal';
@@ -303,6 +304,19 @@ export default function ITInventario({
             <Table2 size={14} /> Tabla
           </button>
         </div>
+
+        <button
+          type="button"
+          className="it-btn it-btn-teal"
+          onClick={() => {
+            exportarInventarioITExcel(data);
+            toast.success('Inventario IT exportado a Excel (.xlsx)');
+          }}
+          title="Exportar inventario completo a Excel (.xlsx)"
+        >
+          <FileSpreadsheet size={15} />
+          <span>Exportar Excel</span>
+        </button>
 
         <button
           type="button"

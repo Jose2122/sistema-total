@@ -58,7 +58,7 @@ function getInitialForm(tabla, registro) {
       estado_bateria: 'N/A (ESCRITORIO)',
       teclado: 'N/A',
       mouse: 'N/A',
-      ultimo_mtto: hoy,
+      ultimo_mtto: '',
       frecuencia_dias: 180,
       observaciones: '',
     };

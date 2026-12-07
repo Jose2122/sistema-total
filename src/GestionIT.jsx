@@ -252,11 +252,12 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
   }, [dataFiltrada]);
 
   const alertasResumen = useMemo(() => {
+    const sinMtto = semaforoConsolidado.filter((x) => x.semaforo.estado === 'SIN_MTTO').length;
     const vencidos = semaforoConsolidado.filter((x) => x.semaforo.estado === 'VENCIDO').length;
     const proximos = semaforoConsolidado.filter((x) => x.semaforo.estado === 'PROXIMO').length;
     const vigentes = semaforoConsolidado.filter((x) => x.semaforo.estado === 'VIGENTE').length;
     const actasPendientes = dataFiltrada.equipos.filter((e) => e.acta_entrega === 'PENDIENTE').length;
-    return { vencidos, proximos, vigentes, actasPendientes };
+    return { sinMtto, vencidos, proximos, vigentes, actasPendientes };
   }, [semaforoConsolidado, dataFiltrada.equipos]);
 
   const cambiarSubmodulo = (id) => {
@@ -286,15 +287,17 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
 
         <div className="it-topbar-actions">
           {/* Pills de alerta en vivo */}
-          {alertasResumen.vencidos > 0 ? (
+          {alertasResumen.vencidos + alertasResumen.sinMtto > 0 ? (
             <button
               type="button"
               className="it-alert-pill danger"
               onClick={() => cambiarSubmodulo('it_mantenimiento')}
-              title="Ver mantenimientos vencidos"
+              title="Ver equipos sin mantenimiento o vencidos"
             >
               <AlertTriangle size={14} />
-              <span>{alertasResumen.vencidos} Mtto{alertasResumen.vencidos > 1 ? 's' : ''} Vencido{alertasResumen.vencidos > 1 ? 's' : ''}</span>
+              <span>
+                {alertasResumen.vencidos + alertasResumen.sinMtto} Sin Mtto. / Vencido{alertasResumen.vencidos + alertasResumen.sinMtto > 1 ? 's' : ''}
+              </span>
             </button>
           ) : (
             <button

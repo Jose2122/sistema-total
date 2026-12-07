@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { BookMarked, Search, Plus, ArrowRight, Trash2, X, Save, Layers, Package, Tag } from 'lucide-react';
+import { BookMarked, Search, Plus, ArrowRight, Trash2, X, Save, Layers, Package, Tag, FileSpreadsheet } from 'lucide-react';
 import { GRUPOS_CLASIFICACION_IT } from '../../constants/itConstants';
 import {
   fetchClasificacionesIT,
   createClasificacionIT,
   deleteClasificacionIT,
+  exportarClasificacionesITExcel,
 } from '../../services/itService';
 
 export default function ITClasificacionesGlosario({ data, onIrInventario, onReload }) {
@@ -247,6 +248,19 @@ export default function ITClasificacionesGlosario({ data, onIrInventario, onRelo
             <option key={g} value={g}>{g}</option>
           ))}
         </select>
+
+        <button
+          type="button"
+          className="it-btn it-btn-teal"
+          onClick={() => {
+            exportarClasificacionesITExcel(filtradas, conteoPorSigla);
+            toast.success('Clasificaciones y glosario exportados a Excel (.xlsx)');
+          }}
+          title="Exportar glosario de clasificaciones a Excel (.xlsx)"
+        >
+          <FileSpreadsheet size={15} />
+          <span>Exportar Excel</span>
+        </button>
 
         <button type="button" className="it-btn it-btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={15} />
