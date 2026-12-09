@@ -1,18 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import MobileRequisiciones from './MobileRequisiciones';
 import MobileTickets from './MobileTickets';
 import MobileOrdenesCompra from './MobileOrdenesCompra';
-import { FileText, Ticket, ShoppingBag, User, Monitor, LogOut, CheckCircle2, Shield, Building2, Smartphone, Download } from 'lucide-react';
+import MobileActivosIT from './MobileActivosIT';
+import { FileText, Ticket, ShoppingBag, User, Monitor, LogOut, CheckCircle2, Shield, Building2, Smartphone, Download, QrCode } from 'lucide-react';
 import toast from 'react-hot-toast';
 import './mobile.css';
 
 export default function MobileApp() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [currentUser, setCurrentUser] = useState(null);
   const [loadingUser, setLoadingUser] = useState(true);
-  const [activeTab, setActiveTab] = useState('requisiciones'); // 'requisiciones' | 'ordenes' | 'tickets' | 'perfil'
+  const [activeTab, setActiveTab] = useState('requisiciones'); // 'requisiciones' | 'ordenes' | 'tickets' | 'equipos_it' | 'perfil'
+  const [activoQR, setActivoQR] = useState('');
   const [pendingReqCount, setPendingReqCount] = useState(0);
   const [pendingOdcCount, setPendingOdcCount] = useState(0);
   const [pendingTicketCount, setPendingTicketCount] = useState(0);
@@ -161,6 +164,43 @@ export default function MobileApp() {
     rolLower.includes('compra')
   );
 
+  const modulosHabilitados = Array.isArray(currentUser?.permisos_modulos) ? currentUser.permisos_modulos : [];
+  const tieneModuloIT = Boolean(
+    currentUser?.esAdminReal ||
+    modulosHabilitados.some((m) =>
+      ['it_dashboard', 'it_inventario', 'it_mantenimiento', 'it_documentos', 'it_bitacora'].includes(m)
+    ) ||
+    deptoLower.includes('it') ||
+    deptoLower.includes('sistemas') ||
+    deptoLower.includes('optimizacion') ||
+    deptoLower.includes('optimización')
+  );
+
+  // Detectar deep-link QR (?activo=TC-LAP-001 o ?tab=equipos_it)
+  useEffect(() => {
+    if (loadingUser || !currentUser) return;
+    const params = new URLSearchParams(location.search);
+    const activoParam = params.get('activo');
+    const tabParam = params.get('tab');
+
+    if (activoParam || tabParam === 'equipos_it') {
+      if (tieneModuloIT) {
+        setActiveTab('equipos_it');
+        if (activoParam) setActivoQR(activoParam);
+      } else if (activoParam) {
+        toast.error('No tienes habilitado el módulo de Equipos Electrónicos (IT) en tu perfil.');
+      }
+      // Limpiar query params para evitar re-disparar al cambiar de pestaña
+      if (activoParam || tabParam) {
+        navigate('/movil', { replace: true });
+      }
+    }
+  }, [loadingUser, currentUser, location.search, tieneModuloIT, navigate]);
+
+  const handleActivoQRConsumido = useCallback(() => {
+    setActivoQR('');
+  }, []);
+
   if (loadingUser) {
     return (
       <div className="m-app-container" style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -193,7 +233,7 @@ export default function MobileApp() {
           {/* Botón para cambiar a versión de escritorio */}
           <button
             className="m-btn-icon"
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate('/dashboard?vista=pc')}
             title="Cambiar a Versión Completa (PC)"
           >
             <Monitor size={18} />
@@ -243,6 +283,14 @@ export default function MobileApp() {
           <MobileTickets
             currentUser={currentUser}
             onPendingCountChange={setPendingTicketCount}
+          />
+        )}
+
+        {activeTab === 'equipos_it' && tieneModuloIT && (
+          <MobileActivosIT
+            currentUser={currentUser}
+            activoInicial={activoQR}
+            onActivoConsumido={handleActivoQRConsumido}
           />
         )}
 
@@ -337,7 +385,7 @@ export default function MobileApp() {
                   color: '#38bdf8',
                   marginBottom: '8px'
                 }}
-                onClick={() => navigate('/dashboard')}
+                onClick={() => navigate('/dashboard?vista=pc')}
               >
                 <Monitor size={18} />
                 <span>Ir a la Versión Completa (PC)</span>
@@ -385,6 +433,16 @@ export default function MobileApp() {
           <span>Tickets Pago</span>
           {pendingTicketCount > 0 && <span className="m-nav-badge">{pendingTicketCount}</span>}
         </button>
+
+        {tieneModuloIT && (
+          <button
+            className={`m-nav-item ${activeTab === 'equipos_it' ? 'active' : ''}`}
+            onClick={() => setActiveTab('equipos_it')}
+          >
+            <QrCode size={22} />
+            <span>Equipos IT</span>
+          </button>
+        )}
 
         <button
           className={`m-nav-item ${activeTab === 'perfil' ? 'active' : ''}`}

@@ -1,10 +1,15 @@
 {
+  "id": "/movil",
   "name": "SITC Móvil - Total Clean",
   "short_name": "SITC Móvil",
-  "description": "Gestión y aprobación de requisiciones y tickets de Total Clean",
+  "description": "Gestión y aprobación de requisiciones, tickets y activos IT de Total Clean",
   "start_url": "/movil",
   "scope": "/",
   "display": "standalone",
+  "capture_links": "existing-client-navigate",
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
   "orientation": "portrait-primary",
   "background_color": "#090d16",
   "theme_color": "#0284c7",

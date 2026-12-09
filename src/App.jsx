@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import { Toaster } from 'react-hot-toast';
@@ -10,6 +10,36 @@ import Almacen from './Almacen';
 import AdminAnalytics from './AdminAnalytics';
 import ProtectedRoute from './ProtectedRoute';
 import MobileApp from './mobile/MobileApp';
+
+function esEntornoMovilOApp() {
+  if (typeof window === 'undefined') return false;
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+  return isStandalone || window.innerWidth <= 768;
+}
+
+function DashboardOrMobileQR() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const activo = params.get('activo');
+  const vistaPC = params.get('vista') === 'pc';
+
+  // Si llega escaneando un QR de equipo IT desde teléfono o app PWA instalada, abrir directo en SITC Móvil
+  if (activo && !vistaPC && esEntornoMovilOApp()) {
+    return <Navigate to={`/movil?tab=equipos_it&activo=${encodeURIComponent(activo)}`} replace />;
+  }
+  return <Dashboard />;
+}
+
+function QRRedirectRoute() {
+  const { codigo } = useParams();
+  const cod = encodeURIComponent(codigo || '');
+  if (esEntornoMovilOApp()) {
+    return <Navigate to={`/movil?tab=equipos_it&activo=${cod}`} replace />;
+  }
+  return <Navigate to={`/dashboard?tab=it_inventario&activo=${cod}`} replace />;
+}
 
 function App() {
   const [session, setSession] = useState(null);
@@ -118,7 +148,8 @@ function App() {
         />
 
         {/* Rutas protegidas */}
-        <Route path="/dashboard" element={<ProtectedRoute session={session}><Dashboard /></ProtectedRoute>} />
+        <Route path="/dashboard" element={<ProtectedRoute session={session}><DashboardOrMobileQR /></ProtectedRoute>} />
+        <Route path="/qr/:codigo" element={<ProtectedRoute session={session}><QRRedirectRoute /></ProtectedRoute>} />
         <Route path="/movil" element={<ProtectedRoute session={session}><MobileApp /></ProtectedRoute>} />
         <Route path="/m" element={<Navigate to="/movil" replace />} />
         <Route path="/SolicitudFondos" element={<ProtectedRoute session={session}><SolicitudFondos session={session} /></ProtectedRoute>} />
