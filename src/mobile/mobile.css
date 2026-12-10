@@ -700,10 +700,18 @@ html, body {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 32px;
   display: flex;
-  justify-content: space-around;
+  justify-content: flex-start;
   align-items: center;
+  gap: 4px;
   padding: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   box-shadow: 0 16px 35px -5px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.m-bottom-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .m-nav-item {
@@ -718,10 +726,11 @@ html, body {
   background: none;
   border: none;
   cursor: pointer;
-  padding: 10px 16px;
+  padding: 10px 14px;
   border-radius: 24px;
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  flex: 1;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .m-nav-item.active {

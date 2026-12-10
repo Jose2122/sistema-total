@@ -268,50 +268,26 @@ export default function MobileOrdenesCompra({ currentUser, onPendingCountChange 
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-      {/* Barra de Búsqueda */}
-      <div className="m-search-bar">
-        <div className="m-search-input-wrap" style={{ flex: 1 }}>
-          <Search size={18} color="#94a3b8" />
-          <input
-            type="text"
-            className="m-search-input"
-            placeholder="Buscar ODC, proveedor o requisición..."
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-          />
-        </div>
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      {/* Sub-navegación por tabs horizontales (igual que Requisiciones) */}
+      <div className="m-subnav">
         <button
-          className="m-btn-icon"
-          onClick={() => {
-            vibrateHaptic('light');
-            cargarOrdenes();
-          }}
-          title="Actualizar Órdenes de Compra"
+          className={`m-pill-btn ${filtroTab === 'por_aprobar' ? 'active' : ''}`}
+          onClick={() => setFiltroTab('por_aprobar')}
         >
-          <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+          <span>Por Aprobar</span>
+          {pendientesCount > 0 && <span className="m-pill-badge">{pendientesCount}</span>}
         </button>
-      </div>
 
-      {/* Filtros en Pills */}
-      <div className="m-filter-pills">
         {puedeFirmarCarlos && (
           <button
             className={`m-pill-btn ${filtroTab === 'sin_firma' ? 'active' : ''}`}
             onClick={() => setFiltroTab('sin_firma')}
           >
             <span>Sin Firma Carlos</span>
-            {sinFirmaCarlosCount > 0 && <span className="m-pill-count">{sinFirmaCarlosCount}</span>}
+            {sinFirmaCarlosCount > 0 && <span className="m-pill-badge">{sinFirmaCarlosCount}</span>}
           </button>
         )}
-
-        <button
-          className={`m-pill-btn ${filtroTab === 'por_aprobar' ? 'active' : ''}`}
-          onClick={() => setFiltroTab('por_aprobar')}
-        >
-          <span>Por Aprobar</span>
-          {pendientesCount > 0 && <span className="m-pill-count">{pendientesCount}</span>}
-        </button>
 
         <button
           className={`m-pill-btn ${filtroTab === 'aprobadas' ? 'active' : ''}`}
@@ -328,8 +304,33 @@ export default function MobileOrdenesCompra({ currentUser, onPendingCountChange 
         </button>
       </div>
 
+      {/* Buscador + Botón actualizar alineados */}
+      <div className="m-search-box" style={{ flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
+        <div className="m-input-wrapper" style={{ flex: 1 }}>
+          <Search size={18} />
+          <input
+            type="text"
+            className="m-search-input"
+            placeholder="Buscar ODC, proveedor o requisición..."
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+        </div>
+        <button
+          className="m-btn-icon"
+          style={{ flexShrink: 0, width: '44px', height: '44px' }}
+          onClick={() => {
+            vibrateHaptic('light');
+            cargarOrdenes();
+          }}
+          title="Actualizar Órdenes de Compra"
+        >
+          <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+        </button>
+      </div>
+
       {/* Lista de Tarjetas */}
-      <div className="m-list-container">
+      <div className="m-card-list">
         {loading ? (
           <div className="m-empty-state">
             <Loader2 size={36} className="animate-spin" color="#38bdf8" />

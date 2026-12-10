@@ -874,10 +874,13 @@ function Dashboard() {
 
   const esSesionGerente = (() => {
     if (!usuario) return false;
+    const emailLower = (usuario.correo || usuario.email || '').toLowerCase().trim();
     const rolLower = (usuario.rol || '').toLowerCase();
     const cargoLower = (usuario.cargo || '').toLowerCase();
     const cap = usuario.capacidades || {};
     return (
+      emailLower === 'jcontreras.totalclean@gmail.com' ||
+      rolLower === 'superadmin' ||
       rolLower.includes('gerente') ||
       cargoLower.includes('gerente') ||
       rolLower.includes('director') ||

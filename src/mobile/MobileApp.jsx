@@ -5,7 +5,7 @@ import MobileRequisiciones from './MobileRequisiciones';
 import MobileTickets from './MobileTickets';
 import MobileOrdenesCompra from './MobileOrdenesCompra';
 import MobileActivosIT from './MobileActivosIT';
-import { FileText, Ticket, ShoppingBag, User, Monitor, LogOut, CheckCircle2, Shield, Building2, Smartphone, Download, QrCode } from 'lucide-react';
+import { FileText, Ticket, ShoppingBag, User, Monitor, LogOut, CheckCircle2, Shield, Building2, Smartphone, Download, QrCode, LayoutGrid, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import './mobile.css';
 
@@ -23,6 +23,7 @@ export default function MobileApp() {
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [showIOSInstructions, setShowIOSInstructions] = useState(false);
+  const [showSeccionesModal, setShowSeccionesModal] = useState(false);
 
   useEffect(() => {
     // Detectar si ya está corriendo instalada (standalone)
@@ -230,6 +231,20 @@ export default function MobileApp() {
         </div>
 
         <div className="m-topbar-actions">
+          {/* Botón para ver todas las secciones */}
+          <button
+            className="m-btn-icon"
+            onClick={() => setShowSeccionesModal(true)}
+            title="Todas las secciones"
+            style={{
+              background: 'rgba(56, 189, 248, 0.14)',
+              borderColor: 'rgba(56, 189, 248, 0.35)',
+              color: '#38bdf8',
+            }}
+          >
+            <LayoutGrid size={18} />
+          </button>
+
           {/* Botón para cambiar a versión de escritorio */}
           <button
             className="m-btn-icon"
@@ -452,6 +467,85 @@ export default function MobileApp() {
           <span>Mi Perfil</span>
         </button>
       </nav>
+
+      {/* Modal con Todas las Secciones Disponibles */}
+      {showSeccionesModal && (
+        <div className="m-modal-overlay" onClick={() => setShowSeccionesModal(false)}>
+          <div
+            className="m-modal-sheet"
+            style={{ width: '100%', maxWidth: '480px', padding: '20px 18px 28px', borderTop: '1px solid rgba(255,255,255,0.12)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#ffffff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <LayoutGrid size={18} color="#38bdf8" /> Todas las Secciones
+              </h3>
+              <button type="button" className="m-btn-icon" onClick={() => setShowSeccionesModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              {[
+                { id: 'requisiciones', label: 'Requisiciones', icon: FileText, badge: pendingReqCount, show: true },
+                { id: 'ordenes', label: 'Órdenes Compra', icon: ShoppingBag, badge: pendingOdcCount, show: puedeVerOrdenes },
+                { id: 'tickets', label: 'Tickets Pago', icon: Ticket, badge: pendingTicketCount, show: true },
+                { id: 'equipos_it', label: 'Equipos IT / QR', icon: QrCode, badge: 0, show: tieneModuloIT },
+                { id: 'perfil', label: 'Mi Perfil', icon: User, badge: 0, show: true },
+              ]
+                .filter((s) => s.show)
+                .map((sec) => {
+                  const Icon = sec.icon;
+                  const isAct = activeTab === sec.id;
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(sec.id);
+                        setShowSeccionesModal(false);
+                      }}
+                      style={{
+                        position: 'relative',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: '8px',
+                        padding: '14px',
+                        borderRadius: '16px',
+                        border: isAct ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.1)',
+                        background: isAct ? 'rgba(2, 132, 199, 0.25)' : '#121c32',
+                        color: isAct ? '#ffffff' : '#cbd5e1',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <Icon size={22} color={isAct ? '#38bdf8' : '#94a3b8'} />
+                      <span style={{ fontSize: '0.88rem', fontWeight: 800 }}>{sec.label}</span>
+                      {sec.badge > 0 && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: '10px',
+                            right: '10px',
+                            background: '#ef4444',
+                            color: '#ffffff',
+                            fontSize: '0.7rem',
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                          }}
+                        >
+                          {sec.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
