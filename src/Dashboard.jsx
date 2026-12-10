@@ -23,6 +23,7 @@ import AnalyticsCompras from './AnalyticsCompras';
 import ControlPrecios from './ControlPrecios';
 import LiquidacionFacturas from './LiquidacionFacturas';
 import GestionIT from './GestionIT';
+import { fetchITSubmodulosEstado } from './services/itService';
 import AsistenteAyuda from './components/AsistenteAyuda';
 import ModalNovedades from './components/ModalNovedades';
 import { Menu, X as CloseIcon, Search, Cloud, Sun, ChevronDown, Power, LayoutDashboard, BarChartBig, Gauge, Smartphone } from 'lucide-react';
@@ -37,6 +38,17 @@ function Dashboard() {
     if (hash) return hash;
     return 'dashboard';
   });
+  const [estadosIT, setEstadosIT] = useState({});
+
+  useEffect(() => {
+    fetchITSubmodulosEstado().then(({ estados }) => setEstadosIT(estados || {}));
+    const onUpdated = (e) => {
+      if (e?.detail) setEstadosIT(e.detail);
+      else fetchITSubmodulosEstado().then(({ estados }) => setEstadosIT(estados || {}));
+    };
+    window.addEventListener('sitc-it-submodulos-updated', onUpdated);
+    return () => window.removeEventListener('sitc-it-submodulos-updated', onUpdated);
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1341,7 +1353,19 @@ function Dashboard() {
                           >
                             <i className={`fa-solid ${item.icon}`}></i>
                             {sidebarAbierto && (
-                              <span>{item.label}</span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                <span>{item.label}</span>
+                                {estadosIT[item.id] === 'beta' && (
+                                  <span style={{ fontSize: '0.56rem', fontWeight: 900, padding: '1px 5px', borderRadius: 999, background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.45)' }}>
+                                    BETA
+                                  </span>
+                                )}
+                                {estadosIT[item.id] === 'no_disponible' && (
+                                  <span style={{ fontSize: '0.56rem', fontWeight: 900, padding: '1px 5px', borderRadius: 999, background: 'rgba(239, 68, 68, 0.2)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.45)' }}>
+                                    EN OBRA
+                                  </span>
+                                )}
+                              </span>
                             )}
                             {item.id === 'requisiciones' && notificacionesLog.some(n => n.nuevo) && (
                               <div style={{

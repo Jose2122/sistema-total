@@ -17,8 +17,10 @@ import {
   Download,
   Database,
   CheckCircle2,
+  FlaskConical,
+  Construction,
 } from 'lucide-react';
-import { fetchAllITData, fetchDirectorioPersonalIT, exportarInventarioITExcel } from './services/itService';
+import { fetchAllITData, fetchDirectorioPersonalIT, exportarInventarioITExcel, fetchITSubmodulosEstado } from './services/itService';
 import { calcularSemaforoMtto } from './constants/itConstants';
 import ITDashboard from './components/IT/ITDashboard';
 import ITInventario from './components/IT/ITInventario';
@@ -79,6 +81,19 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
   });
   const [actaEquipoId, setActaEquipoId] = useState('');
   const [filtroRapidoInv, setFiltroRapidoInv] = useState(null);
+  const [estadosSubmodulos, setEstadosSubmodulos] = useState({});
+
+  useEffect(() => {
+    fetchITSubmodulosEstado().then(({ estados }) => {
+      setEstadosSubmodulos(estados || {});
+    });
+    const onUpdated = (e) => {
+      if (e?.detail) setEstadosSubmodulos(e.detail);
+      else fetchITSubmodulosEstado().then(({ estados }) => setEstadosSubmodulos(estados || {}));
+    };
+    window.addEventListener('sitc-it-submodulos-updated', onUpdated);
+    return () => window.removeEventListener('sitc-it-submodulos-updated', onUpdated);
+  }, []);
 
   useEffect(() => {
     if (activoDeepLink) {
@@ -287,28 +302,30 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
 
         <div className="it-topbar-actions">
           {/* Pills de alerta en vivo */}
-          {alertasResumen.vencidos + alertasResumen.sinMtto > 0 ? (
-            <button
-              type="button"
-              className="it-alert-pill danger"
-              onClick={() => cambiarSubmodulo('it_mantenimiento')}
-              title="Ver equipos sin mantenimiento o vencidos"
-            >
-              <AlertTriangle size={14} />
-              <span>
-                {alertasResumen.vencidos + alertasResumen.sinMtto} Sin Mtto. / Vencido{alertasResumen.vencidos + alertasResumen.sinMtto > 1 ? 's' : ''}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="it-alert-pill success"
-              onClick={() => cambiarSubmodulo('it_mantenimiento')}
-              title="Mantenimiento al día"
-            >
-              <CheckCircle2 size={14} />
-              <span>0 Vencidos</span>
-            </button>
+          {(estadosSubmodulos.it_mantenimiento || 'activo') === 'activo' && (
+            alertasResumen.vencidos + alertasResumen.sinMtto > 0 ? (
+              <button
+                type="button"
+                className="it-alert-pill danger"
+                onClick={() => cambiarSubmodulo('it_mantenimiento')}
+                title="Ver equipos sin mantenimiento o vencidos"
+              >
+                <AlertTriangle size={14} />
+                <span>
+                  {alertasResumen.vencidos + alertasResumen.sinMtto} Sin Mtto. / Vencido{alertasResumen.vencidos + alertasResumen.sinMtto > 1 ? 's' : ''}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="it-alert-pill success"
+                onClick={() => cambiarSubmodulo('it_mantenimiento')}
+                title="Mantenimiento al día"
+              >
+                <CheckCircle2 size={14} />
+                <span>0 Vencidos</span>
+              </button>
+            )
           )}
 
           {alertasResumen.actasPendientes > 0 && (
@@ -377,11 +394,12 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
         </div>
       </div>
 
-      {/* SUB-NAVEGACIÓN DE LOS 5 SUBMÓDULOS */}
+      {/* SUB-NAVEGACIÓN DE LOS SUBMÓDULOS */}
       <div className="it-subnav it-no-print">
         {SUBMODULOS.map((sm) => {
           const Icon = sm.icon;
           const active = submodulo === sm.id;
+          const est = estadosSubmodulos[sm.id] || 'activo';
           return (
             <button
               key={sm.id}
@@ -391,6 +409,38 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
             >
               <Icon size={15} />
               <span>{sm.label}</span>
+              {est === 'beta' && (
+                <span
+                  style={{
+                    fontSize: '0.6rem',
+                    fontWeight: 900,
+                    padding: '1px 6px',
+                    borderRadius: 999,
+                    background: 'rgba(245, 158, 11, 0.2)',
+                    color: '#d97706',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    letterSpacing: '0.03em',
+                  }}
+                >
+                  BETA
+                </span>
+              )}
+              {est === 'no_disponible' && (
+                <span
+                  style={{
+                    fontSize: '0.6rem',
+                    fontWeight: 900,
+                    padding: '1px 6px',
+                    borderRadius: 999,
+                    background: 'rgba(239, 68, 68, 0.18)',
+                    color: '#dc2626',
+                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    letterSpacing: '0.03em',
+                  }}
+                >
+                  EN OBRA
+                </span>
+              )}
             </button>
           );
         })}
@@ -429,12 +479,66 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
           >
+            {(estadosSubmodulos[submodulo] || 'activo') === 'beta' ||
+            (estadosSubmodulos[submodulo] || 'activo') === 'no_disponible' ? (
+              (() => {
+                const esBeta = estadosSubmodulos[submodulo] === 'beta';
+                const nombreSub = SUBMODULOS.find((s) => s.id === submodulo)?.label || 'Esta sección';
+                return (
+                  <div
+                    className="it-panel"
+                    style={{
+                      maxWidth: 480,
+                      margin: '48px auto',
+                      padding: '28px 26px',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                      {esBeta ? (
+                        <FlaskConical size={16} style={{ color: '#b45309' }} />
+                      ) : (
+                        <Construction size={16} style={{ color: '#64748b' }} />
+                      )}
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.04em',
+                          color: esBeta ? '#b45309' : '#64748b',
+                        }}
+                      >
+                        {esBeta ? 'Fase Beta' : 'No disponible'}
+                      </span>
+                    </div>
+
+                    {esBeta ? (
+                      <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--it-text)' }}>
+                        Se está trabajando
+                      </h3>
+                    ) : (
+                      <>
+                        <h3 style={{ margin: '0 0 6px', fontSize: '1rem', fontWeight: 700, color: 'var(--it-text)' }}>
+                          {nombreSub} — no disponible
+                        </h3>
+                        <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--it-text-muted)', lineHeight: 1.55 }}>
+                          Esta sección no está disponible por el momento.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              <>
             {submodulo === 'it_dashboard' && (
               <ITDashboard
                 data={dataFiltrada}
                 semaforo={semaforoConsolidado}
                 alertas={alertasResumen}
                 theme={theme}
+                estadoMtto={estadosSubmodulos.it_mantenimiento || 'activo'}
                 onIrInventario={(filtro) => {
                   setFiltroRapidoInv(filtro ? { ...filtro, ts: Date.now() } : null);
                   cambiarSubmodulo('it_inventario');
@@ -546,6 +650,8 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
                   <ITImportadorExcel onImported={() => cargarDatos(true)} />
                 )}
               </div>
+            )}
+              </>
             )}
           </motion.div>
         </AnimatePresence>

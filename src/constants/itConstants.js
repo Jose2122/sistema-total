@@ -1,5 +1,14 @@
 // Catálogos, constantes y utilidades del Módulo de Gestión IT — Total Clean, C.A.
 
+export const IT_SUBMODULOS_CATALOGO = [
+  { id: 'it_dashboard', label: 'Panel IT (Ejecutivo)' },
+  { id: 'it_inventario', label: 'Inventario de Activos' },
+  { id: 'it_mantenimiento', label: 'Mantenimientos Preventivos' },
+  { id: 'it_documentos', label: 'Actas y Etiquetas QR' },
+  { id: 'it_clasificaciones', label: 'Clasificaciones y Glosario' },
+  { id: 'it_bitacora', label: 'Bitácora e Importación' },
+];
+
 export const SUCURSALES_IT = ['MCBO', 'CAMPO BOSCAN'];
 
 export const DEPARTAMENTOS_IT = [

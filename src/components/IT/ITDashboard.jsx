@@ -38,7 +38,30 @@ const COLORS_SEMAFORO = {
   Vigente: '#10B981',
 };
 
-export default function ITDashboard({ data, semaforo, alertas, theme, onIrInventario, onIrMantenimiento }) {
+export default function ITDashboard({ data, semaforo, alertas, theme, estadoMtto = 'activo', onIrInventario, onIrMantenimiento }) {
+  const mttoBloqueado = estadoMtto === 'beta' || estadoMtto === 'no_disponible';
+  const esMttoBeta = estadoMtto === 'beta';
+
+  const renderBloqueoMtto = () => (
+    <div style={{ padding: '44px 16px', textAlign: 'center' }}>
+      <div
+        style={{
+          display: 'inline-block',
+          fontSize: '0.68rem',
+          fontWeight: 700,
+          textTransform: 'uppercase',
+          letterSpacing: '0.04em',
+          color: esMttoBeta ? '#b45309' : '#64748b',
+          marginBottom: 6,
+        }}
+      >
+        {esMttoBeta ? 'Fase Beta' : 'No disponible'}
+      </div>
+      <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--it-text)' }}>
+        {esMttoBeta ? 'Se está trabajando' : 'Esta sección no está disponible por el momento.'}
+      </div>
+    </div>
+  );
   const isDark = theme === 'dark';
   const gridStroke = isDark ? 'rgba(148,163,184,0.12)' : '#e2e8f0';
   const axisTick = isDark ? '#94a3b8' : '#64748b';
@@ -241,25 +264,29 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
               <p className="it-panel-sub">Equipos de cómputo asignados en Maracaibo y Campo Boscán</p>
             </div>
           </div>
-          <div style={{ width: '100%', height: 290 }}>
-            <ResponsiveContainer>
-              <BarChart data={deptData} margin={{ top: 8, right: 12, left: -14, bottom: 38 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                <XAxis
-                  dataKey="corto"
-                  tick={{ fill: axisTick, fontSize: 10 }}
-                  angle={-25}
-                  textAnchor="end"
-                  interval={0}
-                />
-                <YAxis tick={{ fill: axisTick, fontSize: 11 }} allowDecimals={false} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }} />
-                <Bar dataKey="MCBO" stackId="a" fill="#1D4ED8" radius={[0, 0, 4, 4]} />
-                <Bar dataKey="Campo Boscán" stackId="a" fill="#0F766E" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {mttoBloqueado ? (
+            renderBloqueoMtto()
+          ) : (
+            <div style={{ width: '100%', height: 290 }}>
+              <ResponsiveContainer>
+                <BarChart data={deptData} margin={{ top: 8, right: 12, left: -14, bottom: 38 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                  <XAxis
+                    dataKey="corto"
+                    tick={{ fill: axisTick, fontSize: 10 }}
+                    angle={-25}
+                    textAnchor="end"
+                    interval={0}
+                  />
+                  <YAxis tick={{ fill: axisTick, fontSize: 11 }} allowDecimals={false} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }} />
+                  <Bar dataKey="MCBO" stackId="a" fill="#1D4ED8" radius={[0, 0, 4, 4]} />
+                  <Bar dataKey="Campo Boscán" stackId="a" fill="#0F766E" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         {/* Semáforo Consolidado de Mantenimiento */}
@@ -272,59 +299,84 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
               </h3>
               <p className="it-panel-sub">Suma de Cómputo, Monitores, Impresoras, Red, UPS y CCTV</p>
             </div>
-            <button type="button" className="it-btn it-btn-sm" onClick={onIrMantenimiento}>
-              Agenda <ArrowRight size={13} />
-            </button>
+            {!mttoBloqueado && (
+              <button type="button" className="it-btn it-btn-sm" onClick={onIrMantenimiento}>
+                Agenda <ArrowRight size={13} />
+              </button>
+            )}
           </div>
 
-          <div style={{ width: '100%', height: 185 }}>
-            <ResponsiveContainer>
-              <PieChart>
-                <Pie
-                  data={semaforoChart}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={52}
-                  outerRadius={78}
-                  paddingAngle={3}
-                >
-                  {semaforoChart.map((entry) => (
-                    <Cell key={entry.name} fill={COLORS_SEMAFORO[entry.name]} />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={tooltipStyle} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
+          {mttoBloqueado ? (
+            <div style={{ padding: '44px 16px', textAlign: 'center' }}>
+              <div
+                style={{
+                  display: 'inline-block',
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  color: esMttoBeta ? '#b45309' : '#64748b',
+                  marginBottom: 6,
+                }}
+              >
+                {esMttoBeta ? 'Fase Beta' : 'No disponible'}
+              </div>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--it-text)' }}>
+                {esMttoBeta ? 'Se está trabajando' : 'Esta sección no está disponible por el momento.'}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div style={{ width: '100%', height: 185 }}>
+                <ResponsiveContainer>
+                  <PieChart>
+                    <Pie
+                      data={semaforoChart}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={78}
+                      paddingAngle={3}
+                    >
+                      {semaforoChart.map((entry) => (
+                        <Cell key={entry.name} fill={COLORS_SEMAFORO[entry.name]} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginTop: 8 }}>
-            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'rgba(234, 88, 12, 0.14)' }}>
-              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#EA580C' }}>{alertas.sinMtto || 0}</div>
-              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: '#EA580C', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-                <AlertTriangle size={10} /> Sin Mtto.
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginTop: 8 }}>
+                <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'rgba(234, 88, 12, 0.14)' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#EA580C' }}>{alertas.sinMtto || 0}</div>
+                  <div style={{ fontSize: '0.64rem', fontWeight: 700, color: '#EA580C', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                    <AlertTriangle size={10} /> Sin Mtto.
+                  </div>
+                </div>
+                <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-danger-soft)' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-danger)' }}>{alertas.vencidos}</div>
+                  <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                    <AlertTriangle size={10} /> Vencido
+                  </div>
+                </div>
+                <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-warning-soft)' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-warning)' }}>{alertas.proximos}</div>
+                  <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-warning)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                    <Clock size={10} /> ≤ 30d
+                  </div>
+                </div>
+                <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-success-soft)' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-success)' }}>{alertas.vigentes}</div>
+                  <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+                    <CheckCircle2 size={10} /> Vigente
+                  </div>
+                </div>
               </div>
-            </div>
-            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-danger-soft)' }}>
-              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-danger)' }}>{alertas.vencidos}</div>
-              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-                <AlertTriangle size={10} /> Vencido
-              </div>
-            </div>
-            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-warning-soft)' }}>
-              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-warning)' }}>{alertas.proximos}</div>
-              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-warning)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-                <Clock size={10} /> ≤ 30d
-              </div>
-            </div>
-            <div style={{ textAlign: 'center', padding: '8px 4px', borderRadius: 10, background: 'var(--it-success-soft)' }}>
-              <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--it-success)' }}>{alertas.vigentes}</div>
-              <div style={{ fontSize: '0.64rem', fontWeight: 700, color: 'var(--it-success)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-                <CheckCircle2 size={10} /> Vigente
-              </div>
-            </div>
-          </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -338,21 +390,25 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
               <p className="it-panel-sub">Participación de marcas en equipos de cómputo</p>
             </div>
           </div>
-          <div style={{ width: '100%', height: 220 }}>
-            <ResponsiveContainer>
-              <BarChart data={fabricanteData} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
-                <XAxis type="number" tick={{ fill: axisTick, fontSize: 11 }} allowDecimals={false} />
-                <YAxis type="category" dataKey="name" tick={{ fill: axisTick, fontSize: 11 }} width={95} />
-                <Tooltip contentStyle={tooltipStyle} />
-                <Bar dataKey="value" name="Equipos" radius={[0, 6, 6, 0]}>
-                  {fabricanteData.map((entry, idx) => (
-                    <Cell key={entry.name} fill={COLORS_FAB[idx % COLORS_FAB.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {mttoBloqueado ? (
+            renderBloqueoMtto()
+          ) : (
+            <div style={{ width: '100%', height: 220 }}>
+              <ResponsiveContainer>
+                <BarChart data={fabricanteData} layout="vertical" margin={{ top: 4, right: 20, left: 10, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+                  <XAxis type="number" tick={{ fill: axisTick, fontSize: 11 }} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: axisTick, fontSize: 11 }} width={95} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Bar dataKey="value" name="Equipos" radius={[0, 6, 6, 0]}>
+                    {fabricanteData.map((entry, idx) => (
+                      <Cell key={entry.name} fill={COLORS_FAB[idx % COLORS_FAB.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         {/* Próximos Mantenimientos / Urgentes */}
@@ -362,12 +418,33 @@ export default function ITDashboard({ data, semaforo, alertas, theme, onIrInvent
               <h3 className="it-panel-title">Atención Prioritaria de Mantenimiento</h3>
               <p className="it-panel-sub">Activos sin mantenimiento registrado, vencidos o próximos (≤ 30 días)</p>
             </div>
-            <button type="button" className="it-btn it-btn-sm" onClick={onIrMantenimiento}>
-              Ver todos
-            </button>
+            {!mttoBloqueado && (
+              <button type="button" className="it-btn it-btn-sm" onClick={onIrMantenimiento}>
+                Ver todos
+              </button>
+            )}
           </div>
 
-          {urgentes.length === 0 ? (
+          {mttoBloqueado ? (
+            <div style={{ padding: '44px 16px', textAlign: 'center' }}>
+              <div
+                style={{
+                  display: 'inline-block',
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  color: esMttoBeta ? '#b45309' : '#64748b',
+                  marginBottom: 6,
+                }}
+              >
+                {esMttoBeta ? 'Fase Beta' : 'No disponible'}
+              </div>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--it-text)' }}>
+                {esMttoBeta ? 'Se está trabajando' : 'Esta sección no está disponible por el momento.'}
+              </div>
+            </div>
+          ) : urgentes.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '36px 12px', color: 'var(--it-text-subtle)' }}>
               <CheckCircle2 size={32} style={{ color: 'var(--it-success)', margin: '0 auto 8px' }} />
               <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--it-text)' }}>

@@ -2,12 +2,14 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import { 
   Eye, EyeOff, UserPlus, Save, X, Shield, Trash2, UserCircle, 
-  Settings, ShieldCheck, Layout, Activity, Key
+  Settings, ShieldCheck, Layout, Activity, Key, FlaskConical, Construction, CheckCircle2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatDistanceToNow } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { compressImage } from './utils/compressImage';
+import { IT_SUBMODULOS_CATALOGO } from './constants/itConstants';
+import { fetchITSubmodulosEstado, setITSubmoduloEstado } from './services/itService';
 
 const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
   const invokeEdgeFunction = async (functionName, options = {}) => {
@@ -77,6 +79,165 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
   const [centrosCosto, setCentrosCosto] = useState([]);
   const [cargos, setCargos] = useState([]);
   const [tabActiva, setTabActiva] = useState('general');
+  const [estadosSubmodulosIT, setEstadosSubmodulosIT] = useState({});
+  const [itEstadosSource, setItEstadosSource] = useState('supabase');
+  const [mostrarPanelITBeta, setMostrarPanelITBeta] = useState(false);
+  const [guardandoEstadoIT, setGuardandoEstadoIT] = useState('');
+
+  useEffect(() => {
+    fetchITSubmodulosEstado().then(({ source, estados }) => {
+      setEstadosSubmodulosIT(estados || {});
+      setItEstadosSource(source);
+    });
+  }, []);
+
+  const handleCambiarEstadoSubmoduloIT = async (subId, nuevoEstado) => {
+    setGuardandoEstadoIT(subId);
+    try {
+      const autor = currentUser?.correo || currentUser?.nombre || 'ADMIN';
+      const { source, estados } = await setITSubmoduloEstado(subId, nuevoEstado, autor);
+      setEstadosSubmodulosIT(estados);
+      setItEstadosSource(source);
+      const label = IT_SUBMODULOS_CATALOGO.find((s) => s.id === subId)?.label || subId;
+      const textoEstado =
+        nuevoEstado === 'beta'
+          ? 'Fase Beta'
+          : nuevoEstado === 'no_disponible'
+            ? 'No disponible (En desarrollo)'
+            : 'Activo';
+      toast.success(`${label}: ${textoEstado}`);
+    } catch (err) {
+      toast.error(`Error al actualizar estado: ${err.message}`);
+    } finally {
+      setGuardandoEstadoIT('');
+    }
+  };
+
+  const renderControlSubmodulosIT = () => (
+    <div style={{ backgroundColor: '#f8fafc', border: '1.5px solid #e2e8f0', borderRadius: '18px', padding: '18px 20px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+        <div>
+          <h4 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <FlaskConical size={17} color="#d97706" />
+            Estado de Submódulos de Gestión IT (Fase Beta / No Disponible)
+          </h4>
+          <p style={{ margin: '3px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+            Marca con un clic qué submódulos de Gestión IT están activos, en fase Beta o temporalmente no disponibles por desarrollo.
+          </p>
+        </div>
+        {itEstadosSource === 'local' && (
+          <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#b45309', backgroundColor: '#fef3c7', padding: '4px 10px', borderRadius: '999px' }}>
+            Modo local (ejecuta migración SQL 20261210_it_submodulos_estado.sql para sincronizar globalmente)
+          </span>
+        )}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '12px' }}>
+        {IT_SUBMODULOS_CATALOGO.map((sub) => {
+          const estado = estadosSubmodulosIT[sub.id] || 'activo';
+          const busy = guardandoEstadoIT === sub.id;
+          return (
+            <div
+              key={sub.id}
+              style={{
+                backgroundColor: '#ffffff',
+                border: '1.5px solid',
+                borderColor: estado === 'no_disponible' ? '#fca5a5' : estado === 'beta' ? '#fcd34d' : '#e2e8f0',
+                borderRadius: '14px',
+                padding: '12px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0f172a' }}>{sub.label}</span>
+                <span
+                  style={{
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    textTransform: 'uppercase',
+                    backgroundColor: estado === 'no_disponible' ? '#fee2e2' : estado === 'beta' ? '#fef3c7' : '#dcfce7',
+                    color: estado === 'no_disponible' ? '#b91c1c' : estado === 'beta' ? '#b45309' : '#15803d',
+                  }}
+                >
+                  {estado === 'no_disponible' ? 'No disponible' : estado === 'beta' ? 'Fase Beta' : 'Activo'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleCambiarEstadoSubmoduloIT(sub.id, 'activo')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    padding: '6px 6px',
+                    borderRadius: '9px',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: estado === 'activo' ? '1.5px solid #16a34a' : '1px solid #e2e8f0',
+                    backgroundColor: estado === 'activo' ? '#dcfce7' : '#f8fafc',
+                    color: estado === 'activo' ? '#15803d' : '#64748b',
+                  }}
+                >
+                  <CheckCircle2 size={13} /> Activo
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleCambiarEstadoSubmoduloIT(sub.id, 'beta')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    padding: '6px 6px',
+                    borderRadius: '9px',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: estado === 'beta' ? '1.5px solid #d97706' : '1px solid #e2e8f0',
+                    backgroundColor: estado === 'beta' ? '#fef3c7' : '#f8fafc',
+                    color: estado === 'beta' ? '#b45309' : '#64748b',
+                  }}
+                >
+                  <FlaskConical size={13} /> Beta
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleCambiarEstadoSubmoduloIT(sub.id, 'no_disponible')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px',
+                    padding: '6px 6px',
+                    borderRadius: '9px',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: estado === 'no_disponible' ? '1.5px solid #dc2626' : '1px solid #e2e8f0',
+                    backgroundColor: estado === 'no_disponible' ? '#fee2e2' : '#f8fafc',
+                    color: estado === 'no_disponible' ? '#b91c1c' : '#64748b',
+                  }}
+                >
+                  <Construction size={13} /> En Obra
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   const [formData, setFormData] = useState({ 
     id: null, nombre: '', apellido: '', correo: '', 
@@ -142,6 +303,9 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
   ];
 
   const ADMIN_EMAIL = 'jcontreras.totalclean@gmail.com';
+  const esSuperAdminIT =
+    (currentUser?.correo || currentUser?.email || '').toLowerCase().trim() === ADMIN_EMAIL ||
+    (currentUser?.rol || '').toUpperCase().trim() === 'SUPERADMIN';
 
 
   const CAPACIDADES_DISPONIBLES = [
@@ -633,14 +797,44 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
       </div>
 
       <div style={estilos.tarjeta}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px', flexWrap: 'wrap', gap: '12px' }}>
           <h2 style={{ fontSize: '1.4rem', color: '#0f172a', margin: 0 }}>Gestión de Usuarios</h2>
           {(currentUser?.esAdminReal || (currentUser?.rol || '').toUpperCase() === 'GERENTE GENERAL' || (currentUser?.rol || '').toUpperCase() === 'ADMIN') && (
-            <button className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={() => { setFormData({id:null, nombre:'', apellido:'', correo:'', rol:'', departamento:'', gerencia_id:'', contrato:'', activo: true, foto_url:'', password: '', permisos_modulos: ["requisiciones", "fondos", "tickets", "usuarios"], capacidades: {}, delegado_id: '', delegacion_desde: '', delegacion_hasta: '', gerente_directo_id: '', gerente_directo_nombre: '', bloque_operativo: ''}); setShowModal(true); setTabActiva('general'); setUserLogs([]); }}>
-              <UserPlus size={18} /> Nuevo Integrante
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              {esSuperAdminIT && (
+                <button
+                  type="button"
+                  onClick={() => setMostrarPanelITBeta((v) => !v)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '10px 16px',
+                    borderRadius: '12px',
+                    border: '1.5px solid #f59e0b',
+                    backgroundColor: mostrarPanelITBeta ? '#fef3c7' : '#fffbeb',
+                    color: '#b45309',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <FlaskConical size={16} />
+                  <span>Submódulos IT (Beta / En Obra)</span>
+                </button>
+              )}
+              <button className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '8px' }} onClick={() => { setFormData({id:null, nombre:'', apellido:'', correo:'', rol:'', departamento:'', gerencia_id:'', contrato:'', activo: true, foto_url:'', password: '', permisos_modulos: ["requisiciones", "fondos", "tickets", "usuarios"], capacidades: {}, delegado_id: '', delegacion_desde: '', delegacion_hasta: '', gerente_directo_id: '', gerente_directo_nombre: '', bloque_operativo: ''}); setShowModal(true); setTabActiva('general'); setUserLogs([]); }}>
+                <UserPlus size={18} /> Nuevo Integrante
+              </button>
+            </div>
           )}
         </div>
+
+        {esSuperAdminIT && mostrarPanelITBeta && (
+          <div style={{ marginBottom: '22px' }}>
+            {renderControlSubmodulosIT()}
+          </div>
+        )}
 
         <div style={{ display: 'flex', gap: '15px', backgroundColor: '#f8fafc', padding: '12px', borderRadius: '12px', marginBottom: '25px' }}>
           <input className="input-style" style={{ flex: 2 }} placeholder="Buscar por nombre..." value={busqueda} onChange={e => setBusqueda(e.target.value)} />
@@ -1032,7 +1226,7 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
               )}
 
               {tabActiva === 'modulos' && (
-                <div className="tab-content">
+                <div className="tab-content" style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '15px' }}>
                     {MODULOS_DISPONIBLES.map(m => (
                       <label key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '15px', padding: '15px 20px', backgroundColor: formData.permisos_modulos?.includes(m.id) ? '#eff6ff' : 'white', borderRadius: '16px', border: '1.5px solid', borderColor: formData.permisos_modulos?.includes(m.id) ? '#3b82f6' : '#e2e8f0', cursor: 'pointer', transition: '0.3s' }}>
@@ -1048,6 +1242,8 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
                       </label>
                     ))}
                   </div>
+
+                  {esSuperAdminIT && renderControlSubmodulosIT()}
                 </div>
               )}
 

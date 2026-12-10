@@ -1413,4 +1413,74 @@ export function exportarClasificacionesITExcel(clasificaciones = [], conteoPorSi
   XLSX.writeFile(wb, `Clasificaciones_Glosario_IT_TotalClean_${getHoyISO()}.xlsx`);
 }
 
+const IT_SUBMODULOS_ESTADO_LOCAL_KEY = 'sitc_it_submodulos_estado';
+
+function leerEstadosSubmodulosLocal() {
+  try {
+    const raw = localStorage.getItem(IT_SUBMODULOS_ESTADO_LOCAL_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Obtiene el estado global (activo | beta | no_disponible) de cada submódulo de Gestión IT.
+ * Usa Supabase (it_submodulos_estado) con fallback automático a localStorage si la tabla no existe aún.
+ */
+export async function fetchITSubmodulosEstado() {
+  const local = leerEstadosSubmodulosLocal();
+  try {
+    const { data, error } = await supabase.from('it_submodulos_estado').select('id, estado');
+    if (error && esTablaInexistente(error)) {
+      return { source: 'local', estados: local };
+    }
+    if (error) throw error;
+    const map = { ...local };
+    (data || []).forEach((row) => {
+      if (row?.id && row?.estado) map[row.id] = row.estado;
+    });
+    try {
+      localStorage.setItem(IT_SUBMODULOS_ESTADO_LOCAL_KEY, JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
+    return { source: 'supabase', estados: map };
+  } catch {
+    return { source: 'local', estados: local };
+  }
+}
+
+/**
+ * Actualiza el estado (activo | beta | no_disponible) de un submódulo de Gestión IT.
+ */
+export async function setITSubmoduloEstado(submoduloId, estado, updatedBy = 'ADMIN') {
+  const valid = ['activo', 'beta', 'no_disponible'].includes(estado) ? estado : 'activo';
+  const nextLocal = { ...leerEstadosSubmodulosLocal(), [submoduloId]: valid };
+  try {
+    localStorage.setItem(IT_SUBMODULOS_ESTADO_LOCAL_KEY, JSON.stringify(nextLocal));
+  } catch {
+    // ignore storage errors
+  }
+
+  let source = 'local';
+  try {
+    const { error } = await supabase
+      .from('it_submodulos_estado')
+      .upsert(
+        { id: submoduloId, estado: valid, updated_by: updatedBy, updated_at: new Date().toISOString() },
+        { onConflict: 'id' }
+      );
+    if (!error) source = 'supabase';
+    else if (!esTablaInexistente(error)) throw error;
+  } catch (err) {
+    if (!esTablaInexistente(err)) throw err;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sitc-it-submodulos-updated', { detail: nextLocal }));
+  }
+  return { source, estados: nextLocal };
+}
+
 export { TABLAS_IT };
