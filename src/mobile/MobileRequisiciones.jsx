@@ -434,9 +434,14 @@ export default function MobileRequisiciones({ currentUser, onPendingCountChange 
 
       {/* Lista de Requisiciones */}
       {loading ? (
-        <div className="m-empty-state">
-          <Loader2 size={36} className="animate-spin" color="#38bdf8" />
-          <p>Cargando requisiciones...</p>
+        <div className="m-loading-panel">
+          <div className="m-loading-header">
+            <div className="m-spinner-ring" style={{ width: 22, height: 22, borderWidth: 2.5 }} />
+            <span>Cargando requisiciones...</span>
+          </div>
+          <div className="m-skeleton-card" />
+          <div className="m-skeleton-card" />
+          <div className="m-skeleton-card" />
         </div>
       ) : requisicionesFiltradas.length === 0 ? (
         <div className="m-empty-state">

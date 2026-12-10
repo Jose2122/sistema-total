@@ -401,9 +401,14 @@ export default function MobileTickets({ currentUser, onPendingCountChange }) {
 
       {/* Lista de Tickets */}
       {loading ? (
-        <div className="m-empty-state">
-          <Loader2 size={36} className="animate-spin" color="#38bdf8" />
-          <p>Cargando tickets de pago...</p>
+        <div className="m-loading-panel">
+          <div className="m-loading-header">
+            <div className="m-spinner-ring" style={{ width: 22, height: 22, borderWidth: 2.5 }} />
+            <span>Cargando tickets de pago...</span>
+          </div>
+          <div className="m-skeleton-card" />
+          <div className="m-skeleton-card" />
+          <div className="m-skeleton-card" />
         </div>
       ) : ticketsFiltrados.length === 0 ? (
         <div className="m-empty-state">

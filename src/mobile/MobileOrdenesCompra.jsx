@@ -332,9 +332,14 @@ export default function MobileOrdenesCompra({ currentUser, onPendingCountChange 
       {/* Lista de Tarjetas */}
       <div className="m-card-list">
         {loading ? (
-          <div className="m-empty-state">
-            <Loader2 size={36} className="animate-spin" color="#38bdf8" />
-            <p style={{ margin: 0, fontWeight: 600 }}>Cargando órdenes de compra...</p>
+          <div className="m-loading-panel" style={{ padding: '4px 0' }}>
+            <div className="m-loading-header">
+              <div className="m-spinner-ring" style={{ width: 22, height: 22, borderWidth: 2.5 }} />
+              <span>Cargando órdenes de compra...</span>
+            </div>
+            <div className="m-skeleton-card" />
+            <div className="m-skeleton-card" />
+            <div className="m-skeleton-card" />
           </div>
         ) : ordenesFiltradas.length === 0 ? (
           <div className="m-empty-state">

@@ -204,11 +204,21 @@ export default function MobileApp() {
 
   if (loadingUser) {
     return (
-      <div className="m-app-container" style={{ alignItems: 'center', justifyContent: 'center' }}>
-        <h2 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'white', margin: '0 0 6px 0', letterSpacing: '-0.02em' }}>
-          SITC<span style={{ color: '#38bdf8' }}>.</span> Móvil
-        </h2>
-        <p style={{ color: '#94a3b8', fontSize: '0.85rem', fontWeight: 500, margin: 0 }}>Cargando sistema...</p>
+      <div className="m-app-container" style={{ alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <div className="m-splash-card">
+          <div className="m-splash-logo-box">
+            <img src="/logo.png" alt="Total Clean, C.A." style={{ height: 46, width: 'auto', display: 'block' }} />
+          </div>
+          <div className="m-spinner-ring" />
+          <div style={{ textAlign: 'center' }}>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: 900, color: 'white', margin: '0 0 4px 0', letterSpacing: '-0.02em' }}>
+              SITC<span style={{ color: '#38bdf8' }}>.</span> Móvil
+            </h2>
+            <p style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 500, margin: 0 }}>
+              Cargando sesión...
+            </p>
+          </div>
+        </div>
       </div>
     );
   }

@@ -821,3 +821,76 @@ html, body {
   font-size: 0.9rem;
   max-width: 280px;
 }
+
+/* ANIMACIONES DE CARGA FLUIDAS (SPINNER + SKELETON SHIMMER) */
+@keyframes mSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes mShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes mBreath {
+  0%, 100% { transform: scale(1); opacity: 0.92; }
+  50% { transform: scale(1.04); opacity: 1; }
+}
+
+.m-spinner-ring {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid rgba(56, 189, 248, 0.16);
+  border-top-color: #38bdf8;
+  border-right-color: #0284c7;
+  animation: mSpin 0.8s linear infinite;
+}
+
+.m-loading-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 24px;
+}
+
+.m-loading-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 0 4px;
+  color: #94a3b8;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.m-skeleton-card {
+  height: 98px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(
+    90deg,
+    rgba(18, 28, 50, 0.85) 25%,
+    rgba(30, 48, 84, 0.95) 50%,
+    rgba(18, 28, 50, 0.85) 75%
+  );
+  background-size: 200% 100%;
+  animation: mShimmer 1.35s ease-in-out infinite;
+}
+
+.m-splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.m-splash-logo-box {
+  background: #ffffff;
+  padding: 14px 22px;
+  border-radius: 20px;
+  box-shadow: 0 12px 32px rgba(2, 132, 199, 0.25);
+  animation: mBreath 1.8s ease-in-out infinite;
+}

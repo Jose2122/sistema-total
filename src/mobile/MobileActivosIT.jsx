@@ -381,6 +381,7 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
     if (!scannerOpen) return undefined;
 
     let cancelled = false;
+    let detected = false;
     let timerId = null;
 
     const iniciarCamara = async () => {
@@ -422,8 +423,14 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
             : null;
 
         const procesarResultado = (rawValue) => {
+          if (detected) return true;
           const codigo = extraerCodigoDeQR(rawValue);
           if (!codigo) return false;
+          detected = true;
+          if (timerId) {
+            clearInterval(timerId);
+            timerId = null;
+          }
           if (navigator.vibrate) navigator.vibrate(80);
           cerrarScanner();
           const found = todosActivosRef.current.find(
@@ -431,17 +438,17 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
           );
           if (found) {
             setActivoSeleccionado(found);
-            toast.success(`Equipo detectado: ${found.codigo}`);
+            toast.success(`Equipo detectado: ${found.codigo}`, { id: 'sitc-qr-scan', duration: 2200 });
           } else {
             setActivoSeleccionado(null);
             setBusqueda(codigo);
-            toast.error(`QR leído (${codigo}), pero no coincide con un código activo.`);
+            toast.error(`QR leído (${codigo}), sin coincidencia.`, { id: 'sitc-qr-scan', duration: 2600 });
           }
           return true;
         };
 
         timerId = setInterval(async () => {
-          if (cancelled || !videoRef.current || videoRef.current.readyState < 2) return;
+          if (cancelled || detected || !videoRef.current || videoRef.current.readyState < 2) return;
           const v = videoRef.current;
           if (!v.videoWidth || !v.videoHeight) return;
 
@@ -562,27 +569,27 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
       >
         <div
           style={{
-            width: '92vw',
-            maxWidth: 720,
+            width: '90vw',
+            maxWidth: 390,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            gap: 18,
+            gap: 14,
           }}
         >
           <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontWeight: 900, color: '#ffffff', fontSize: '1.45rem', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <QrCode size={26} color="#38bdf8" /> Escanear QR
+            <span style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <QrCode size={20} color="#38bdf8" /> Escanear QR
             </span>
             <button
               type="button"
               onClick={cerrarScanner}
               style={{
-                width: 52,
-                height: 52,
-                borderRadius: 14,
-                background: 'rgba(255,255,255,0.12)',
-                border: '1px solid rgba(255,255,255,0.2)',
+                width: 40,
+                height: 40,
+                borderRadius: 12,
+                background: 'rgba(255,255,255,0.1)',
+                border: '1px solid rgba(255,255,255,0.18)',
                 color: '#ffffff',
                 display: 'flex',
                 alignItems: 'center',
@@ -590,7 +597,7 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                 cursor: 'pointer',
               }}
             >
-              <X size={26} />
+              <X size={20} />
             </button>
           </div>
 
@@ -600,10 +607,10 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                 width: '100%',
                 background: 'rgba(239, 68, 68, 0.14)',
                 border: '1px solid rgba(239, 68, 68, 0.35)',
-                borderRadius: 18,
+                borderRadius: 16,
                 color: '#fca5a5',
-                padding: 24,
-                fontSize: '1.15rem',
+                padding: 18,
+                fontSize: '0.9rem',
                 textAlign: 'center',
                 lineHeight: 1.5,
               }}
@@ -616,13 +623,13 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                 style={{
                   position: 'relative',
                   width: '100%',
-                  maxHeight: '64vh',
+                  maxHeight: '55vh',
                   aspectRatio: '1 / 1',
-                  borderRadius: 24,
+                  borderRadius: 20,
                   overflow: 'hidden',
-                  border: '3px solid #38bdf8',
+                  border: '2.5px solid #38bdf8',
                   background: '#000',
-                  boxShadow: '0 0 36px rgba(56, 189, 248, 0.3)',
+                  boxShadow: '0 0 28px rgba(56, 189, 248, 0.28)',
                 }}
               >
                 <video
@@ -638,14 +645,14 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                   style={{
                     position: 'absolute',
                     inset: '14%',
-                    border: '3px solid #38bdf8',
-                    borderRadius: 18,
+                    border: '2.5px solid #38bdf8',
+                    borderRadius: 16,
                     boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.42)',
                     pointerEvents: 'none',
                   }}
                 />
               </div>
-              <div style={{ fontSize: '1.15rem', color: '#e2e8f0', fontWeight: 700, textAlign: 'center' }}>
+              <div style={{ fontSize: '0.88rem', color: '#e2e8f0', fontWeight: 600, textAlign: 'center' }}>
                 {scannerStatus}
               </div>
             </>
@@ -657,12 +664,12 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
             style={{
               flex: 'none',
               width: '100%',
-              height: 60,
-              borderRadius: 16,
-              background: 'rgba(239, 68, 68, 0.2)',
-              border: '1.5px solid rgba(239, 68, 68, 0.45)',
+              height: 48,
+              borderRadius: 14,
+              background: 'rgba(239, 68, 68, 0.18)',
+              border: '1.5px solid rgba(239, 68, 68, 0.42)',
               color: '#fca5a5',
-              fontSize: '1.18rem',
+              fontSize: '0.94rem',
               fontWeight: 800,
               cursor: 'pointer',
               display: 'flex',
@@ -678,9 +685,14 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
 
   if (loading) {
     return (
-      <div style={{ padding: '54px 16px', textAlign: 'center', color: '#cbd5e1' }}>
-        <QrCode size={38} style={{ color: '#38bdf8', marginBottom: 12 }} />
-        <div style={{ fontSize: '1rem', fontWeight: 700 }}>Cargando inventario de Equipos IT...</div>
+      <div className="m-loading-panel">
+        <div className="m-loading-header">
+          <div className="m-spinner-ring" style={{ width: 22, height: 22, borderWidth: 2.5 }} />
+          <span>Cargando activos IT...</span>
+        </div>
+        <div className="m-skeleton-card" />
+        <div className="m-skeleton-card" />
+        <div className="m-skeleton-card" />
       </div>
     );
   }
@@ -764,26 +776,26 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
     return (
       <div style={{ padding: '14px 14px 32px', display: 'flex', flexDirection: 'column', gap: 14 }}>
         {/* Botones superiores */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <button
             type="button"
             onClick={() => setActivoSeleccionado(null)}
             style={{
-              height: 56,
-              borderRadius: 16,
+              height: 44,
+              borderRadius: 14,
               background: 'rgba(255,255,255,0.08)',
-              border: '1.5px solid rgba(255,255,255,0.16)',
+              border: '1px solid rgba(255,255,255,0.14)',
               color: '#f8fafc',
-              fontSize: '1.08rem',
-              fontWeight: 800,
+              fontSize: '0.88rem',
+              fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 8,
+              gap: 6,
               cursor: 'pointer',
             }}
           >
-            <ArrowLeft size={22} />
+            <ArrowLeft size={17} />
             <span>Listado</span>
           </button>
 
@@ -791,21 +803,21 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
             type="button"
             onClick={() => setScannerOpen(true)}
             style={{
-              height: 56,
-              borderRadius: 16,
-              background: 'rgba(56, 189, 248, 0.18)',
-              border: '1.5px solid rgba(56, 189, 248, 0.45)',
+              height: 44,
+              borderRadius: 14,
+              background: 'rgba(56, 189, 248, 0.16)',
+              border: '1px solid rgba(56, 189, 248, 0.4)',
               color: '#38bdf8',
-              fontSize: '1.08rem',
+              fontSize: '0.88rem',
               fontWeight: 800,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 8,
+              gap: 6,
               cursor: 'pointer',
             }}
           >
-            <ScanLine size={22} />
+            <ScanLine size={17} />
             <span>Escanear QR</span>
           </button>
         </div>
@@ -816,17 +828,17 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
           style={{
             background: 'linear-gradient(145deg, #16233d 0%, #0f172a 100%)',
             borderColor: 'rgba(56, 189, 248, 0.4)',
-            padding: 20,
-            gap: 16,
+            padding: 16,
+            gap: 12,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <div
                 style={{
-                  width: 58,
-                  height: 58,
-                  borderRadius: 16,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 13,
                   background: 'rgba(2, 132, 199, 0.25)',
                   border: '1px solid rgba(56, 189, 248, 0.45)',
                   color: '#38bdf8',
@@ -836,25 +848,25 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                   flexShrink: 0,
                 }}
               >
-                <Icon size={30} />
+                <Icon size={22} />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontFamily: 'monospace', fontSize: '1.8rem', fontWeight: 900, color: '#38bdf8', lineHeight: 1.15 }}>
+                <div style={{ fontFamily: 'monospace', fontSize: '1.22rem', fontWeight: 900, color: '#38bdf8', lineHeight: 1.15 }}>
                   {activoSeleccionado.codigo}
                 </div>
-                <div style={{ fontSize: '1.18rem', color: '#ffffff', fontWeight: 800, marginTop: 4, lineHeight: 1.3 }}>
+                <div style={{ fontSize: '0.92rem', color: '#ffffff', fontWeight: 700, marginTop: 2, lineHeight: 1.3 }}>
                   {activoSeleccionado.subtitulo}
                 </div>
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <span
               style={{
-                fontSize: '0.96rem',
+                fontSize: '0.76rem',
                 fontWeight: 800,
-                padding: '6px 14px',
+                padding: '4px 10px',
                 borderRadius: 999,
                 background: activoSeleccionado.sucursal === 'MCBO' ? 'rgba(37, 99, 235, 0.25)' : 'rgba(20, 184, 166, 0.25)',
                 color: activoSeleccionado.sucursal === 'MCBO' ? '#93c5fd' : '#5eead4',
@@ -865,9 +877,9 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
             </span>
             <span
               style={{
-                fontSize: '0.96rem',
+                fontSize: '0.76rem',
                 fontWeight: 800,
-                padding: '6px 14px',
+                padding: '4px 10px',
                 borderRadius: 999,
                 background: 'rgba(255,255,255,0.08)',
                 color: '#f8fafc',
@@ -882,34 +894,34 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
             style={{
               display: 'grid',
               gridTemplateColumns: '1fr',
-              gap: 12,
-              paddingTop: 14,
+              gap: 8,
+              paddingTop: 10,
               borderTop: '1px solid rgba(255,255,255,0.1)',
             }}
           >
-            <div style={{ background: 'rgba(0,0,0,0.22)', padding: '12px 14px', borderRadius: 14 }}>
-              <div style={{ fontSize: '0.96rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <User size={16} color="#38bdf8" /> Custodio / Responsable
+            <div style={{ background: 'rgba(0,0,0,0.22)', padding: '10px 12px', borderRadius: 12 }}>
+              <div style={{ fontSize: '0.75rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <User size={13} color="#38bdf8" /> Custodio / Responsable
               </div>
-              <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#ffffff', marginTop: 4 }}>
+              <div style={{ fontSize: '1rem', fontWeight: 800, color: '#ffffff', marginTop: 2 }}>
                 {activoSeleccionado.responsable}
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div style={{ background: 'rgba(0,0,0,0.22)', padding: '12px 14px', borderRadius: 14 }}>
-                <div style={{ fontSize: '0.92rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Building2 size={15} color="#38bdf8" /> Departamento
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div style={{ background: 'rgba(0,0,0,0.22)', padding: '10px 12px', borderRadius: 12 }}>
+                <div style={{ fontSize: '0.74rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Building2 size={13} color="#38bdf8" /> Departamento
                 </div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#ffffff', marginTop: 4 }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#ffffff', marginTop: 2 }}>
                   {activoSeleccionado.departamento}
                 </div>
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.22)', padding: '12px 14px', borderRadius: 14 }}>
-                <div style={{ fontSize: '0.92rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Calendar size={15} color="#38bdf8" /> Últ. Asignación
+              <div style={{ background: 'rgba(0,0,0,0.22)', padding: '10px 12px', borderRadius: 12 }}>
+                <div style={{ fontSize: '0.74rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Calendar size={13} color="#38bdf8" /> Últ. Asignación
                 </div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#38bdf8', marginTop: 4 }}>
+                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#38bdf8', marginTop: 2 }}>
                   {formatearFecha(activoSeleccionado.fechaAsignacion)}
                 </div>
               </div>
@@ -982,13 +994,13 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
           </div>
         )}
 
-        {/* Especificaciones Técnicas (Formato vertical grande y nítido) */}
-        <div className="m-card" style={{ padding: 18, gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, fontSize: '1.22rem', color: '#ffffff' }}>
-            <Cpu size={22} color="#38bdf8" />
+        {/* Especificaciones Técnicas */}
+        <div className="m-card" style={{ padding: 15, gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: '0.95rem', color: '#ffffff' }}>
+            <Cpu size={17} color="#38bdf8" />
             <span>Especificaciones del Equipo</span>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             {specs
               .filter((s) => s.value && s.value !== 'N/A')
               .map((s) => (
@@ -996,18 +1008,18 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                   key={s.label}
                   style={{
                     background: 'rgba(0, 0, 0, 0.24)',
-                    padding: '12px 14px',
-                    borderRadius: 14,
+                    padding: '9px 12px',
+                    borderRadius: 11,
                     border: '1px solid rgba(255,255,255,0.06)',
                   }}
                 >
-                  <div style={{ color: '#cbd5e1', fontSize: '0.94rem', fontWeight: 600 }}>{s.label}</div>
+                  <div style={{ color: '#cbd5e1', fontSize: '0.74rem', fontWeight: 600 }}>{s.label}</div>
                   <div
                     style={{
                       color: '#ffffff',
-                      fontSize: '1.18rem',
-                      fontWeight: 800,
-                      marginTop: 3,
+                      fontSize: '0.9rem',
+                      fontWeight: 700,
+                      marginTop: 2,
                       fontFamily: s.mono ? 'monospace' : 'inherit',
                       wordBreak: 'break-word',
                     }}
@@ -1085,38 +1097,37 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
     );
   }
 
-  // VISTA PRINCIPAL: ESCANEAR QR + LISTADO BUSCABLE
+  // VISTA PRINCIPAL: ESCANEAR QR + LISTADO BUSCABLE (escala móvil balanceada)
   return (
-    <div style={{ padding: '16px 14px 36px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ padding: '12px 14px 28px', display: 'flex', flexDirection: 'column', gap: 11 }}>
       {/* Encabezado de Sección + Botón Escanear QR */}
       <div
         className="m-card"
         style={{
-          background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.24) 0%, rgba(15, 23, 42, 0.95) 100%)',
+          background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.22) 0%, rgba(15, 23, 42, 0.95) 100%)',
           borderColor: 'rgba(56, 189, 248, 0.35)',
-          padding: 18,
-          gap: 14,
+          padding: 14,
+          gap: 10,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 900, fontSize: '1.35rem', color: '#ffffff' }}>
-              <QrCode size={24} color="#38bdf8" />
-              <span>Equipos Electrónicos / QR</span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: '0.98rem', color: '#ffffff' }}>
+              <QrCode size={18} color="#38bdf8" style={{ flexShrink: 0 }} />
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Equipos IT / QR</span>
             </div>
-            <div style={{ fontSize: '1rem', color: '#cbd5e1', marginTop: 4 }}>
+            <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: 2 }}>
               {todosActivos.length} activos registrados
             </div>
           </div>
           <button
             type="button"
             className="m-btn-icon"
-            style={{ width: 46, height: 46 }}
             onClick={() => cargarDatos(true)}
             disabled={refreshing}
             title="Actualizar inventario"
           >
-            <RefreshCw size={22} className={refreshing ? 'animate-spin' : ''} />
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
           </button>
         </div>
 
@@ -1126,67 +1137,49 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
           style={{
             flex: 'none',
             width: '100%',
-            height: 60,
-            borderRadius: 16,
+            height: 44,
+            borderRadius: 13,
             background: 'linear-gradient(135deg, #10b981, #059669)',
             border: 'none',
             color: '#ffffff',
-            fontSize: '1.18rem',
+            fontSize: '0.9rem',
             fontWeight: 800,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 10,
+            gap: 8,
             cursor: 'pointer',
-            boxShadow: '0 4px 16px rgba(16, 185, 129, 0.38)',
+            boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
           }}
         >
-          <ScanLine size={24} />
+          <ScanLine size={18} />
           <span>Escanear Código QR</span>
         </button>
       </div>
 
       {/* Buscador */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          background: '#121c32',
-          border: '1.5px solid rgba(255,255,255,0.16)',
-          borderRadius: 16,
-          padding: '0 16px',
-          minHeight: 58,
-        }}
-      >
-        <Search size={22} color="#cbd5e1" />
+      <div className="m-input-wrapper">
+        <Search size={17} />
         <input
           type="text"
+          className="m-search-input"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
           placeholder="Buscar TC-LAP-001, responsable, serial..."
-          style={{
-            flex: 1,
-            background: 'transparent',
-            border: 'none',
-            outline: 'none',
-            color: '#ffffff',
-            fontSize: '1.12rem',
-          }}
         />
         {busqueda && (
           <button
             type="button"
             onClick={() => setBusqueda('')}
-            style={{ background: 'none', border: 'none', color: '#cbd5e1', padding: 6, cursor: 'pointer' }}
+            style={{ background: 'none', border: 'none', color: '#cbd5e1', padding: 4, cursor: 'pointer' }}
           >
-            <X size={22} />
+            <X size={16} />
           </button>
         )}
       </div>
 
       {/* Filtro rápido de Sede */}
-      <div style={{ display: 'flex', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 6 }}>
         {['TODAS', 'MCBO', 'CAMPO BOSCAN'].map((s) => (
           <button
             key={s}
@@ -1194,14 +1187,15 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
             onClick={() => setSedeFiltro(s)}
             style={{
               flex: 1,
-              padding: '13px 10px',
-              borderRadius: 14,
-              fontSize: '1.02rem',
-              fontWeight: 800,
-              border: sedeFiltro === s ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.12)',
-              background: sedeFiltro === s ? 'rgba(56, 189, 248, 0.22)' : '#121c32',
+              padding: '8px 6px',
+              borderRadius: 11,
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              border: sedeFiltro === s ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.1)',
+              background: sedeFiltro === s ? 'rgba(56, 189, 248, 0.2)' : '#121c32',
               color: sedeFiltro === s ? '#38bdf8' : '#cbd5e1',
               cursor: 'pointer',
+              whiteSpace: 'nowrap',
             }}
           >
             {s === 'TODAS' ? 'Todas' : s === 'MCBO' ? 'MCBO' : 'Campo Boscán'}
@@ -1210,33 +1204,23 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
       </div>
 
       {/* Filtro de Categoría (scroll horizontal) */}
-      <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6 }}>
+      <div className="m-subnav" style={{ padding: '2px 0 4px' }}>
         {CAT_FILTERS.map((c) => (
           <button
             key={c.id}
             type="button"
+            className={`m-pill-btn ${catFiltro === c.id ? 'active' : ''}`}
             onClick={() => setCatFiltro(c.id)}
-            style={{
-              padding: '10px 18px',
-              borderRadius: 999,
-              fontSize: '1rem',
-              fontWeight: 800,
-              whiteSpace: 'nowrap',
-              border: catFiltro === c.id ? '1.5px solid #0284c7' : '1px solid rgba(255,255,255,0.12)',
-              background: catFiltro === c.id ? '#0284c7' : '#121c32',
-              color: catFiltro === c.id ? '#ffffff' : '#cbd5e1',
-              cursor: 'pointer',
-            }}
           >
-            {c.label}
+            <span>{c.label}</span>
           </button>
         ))}
       </div>
 
-      {/* Lista de Activos (Filas grandes y legibles) */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Lista de Activos */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {activosFiltrados.length === 0 ? (
-          <div className="m-card" style={{ textAlign: 'center', padding: 34, color: '#cbd5e1', fontSize: '1.1rem' }}>
+          <div className="m-card" style={{ textAlign: 'center', padding: 26, color: '#cbd5e1', fontSize: '0.86rem' }}>
             No se encontraron activos con ese filtro.
           </div>
         ) : (
@@ -1248,25 +1232,26 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                 key={item.key}
                 className="m-card"
                 onClick={() => setActivoSeleccionado(item)}
-                style={{ cursor: 'pointer', padding: '20px 18px', gap: 12, borderRadius: 20 }}
+                style={{ cursor: 'pointer', padding: '13px 14px', gap: 7, borderRadius: 16 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <Icon size={24} color="#38bdf8" style={{ flexShrink: 0 }} />
-                    <span style={{ fontFamily: 'monospace', fontWeight: 900, fontSize: '1.42rem', color: '#38bdf8', letterSpacing: '0.01em' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                    <Icon size={17} color="#38bdf8" style={{ flexShrink: 0 }} />
+                    <span style={{ fontFamily: 'monospace', fontWeight: 900, fontSize: '0.96rem', color: '#38bdf8', whiteSpace: 'nowrap' }}>
                       {item.codigo}
                     </span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                     {item.semaforo && (
                       <span
                         style={{
-                          fontSize: '0.92rem',
+                          fontSize: '0.68rem',
                           fontWeight: 800,
-                          padding: '5px 12px',
+                          padding: '2px 8px',
                           borderRadius: 999,
                           background: semColors.bg,
                           color: semColors.color,
+                          whiteSpace: 'nowrap',
                         }}
                       >
                         {item.semaforo.label}
@@ -1274,12 +1259,13 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                     )}
                     <span
                       style={{
-                        fontSize: '0.92rem',
+                        fontSize: '0.68rem',
                         fontWeight: 800,
-                        padding: '5px 12px',
+                        padding: '2px 8px',
                         borderRadius: 999,
-                        background: 'rgba(255,255,255,0.1)',
-                        color: '#f8fafc',
+                        background: 'rgba(255,255,255,0.09)',
+                        color: '#f1f5f9',
+                        whiteSpace: 'nowrap',
                       }}
                     >
                       {item.sucursal}
@@ -1287,16 +1273,16 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
                   </div>
                 </div>
 
-                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#ffffff', lineHeight: 1.3 }}>
+                <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#ffffff', lineHeight: 1.3 }}>
                   {item.subtitulo}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontSize: '1.05rem', color: '#e2e8f0', flexWrap: 'wrap', paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                    <User size={18} color="#38bdf8" /> {item.responsable}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: '0.76rem', color: '#cbd5e1', flexWrap: 'wrap', paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
+                    <User size={13} color="#38bdf8" /> {item.responsable}
                   </span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, color: '#cbd5e1' }}>
-                    <MapPin size={18} color="#38bdf8" /> {item.departamento}
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600, color: '#94a3b8' }}>
+                    <MapPin size={13} color="#38bdf8" /> {item.departamento}
                   </span>
                 </div>
               </div>
@@ -1304,7 +1290,7 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
           })
         )}
         {activosFiltrados.length > 60 && (
-          <div style={{ textAlign: 'center', fontSize: '1rem', color: '#cbd5e1', padding: 10 }}>
+          <div style={{ textAlign: 'center', fontSize: '0.78rem', color: '#94a3b8', padding: 8 }}>
             Mostrando 60 de {activosFiltrados.length} activos. Usa el buscador para filtrar.
           </div>
         )}
