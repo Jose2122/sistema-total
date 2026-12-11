@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { X, Save } from 'lucide-react';
+import { X, Save, ScanBarcode } from 'lucide-react';
 import {
   SUCURSALES_IT,
   TIPOS_EQUIPO,
@@ -25,6 +25,7 @@ import {
 import { createActivo, updateActivo } from '../../services/itService';
 import ITMarcaSelect from './ITMarcaSelect';
 import ITAsignacionSelect from './ITAsignacionSelect';
+import ITSerialScannerModal from './ITSerialScannerModal';
 
 function getInitialForm(tabla, registro) {
   if (registro) return { ...registro };
@@ -231,7 +232,19 @@ export default function ITActivoFormModal({
 }) {
   const [form, setForm] = useState(() => getInitialForm(tabla, registro));
   const [saving, setSaving] = useState(false);
+  const [serialScannerOpen, setSerialScannerOpen] = useState(false);
   const esEdicion = Boolean(registro?.id);
+
+  const campoSerialTabla =
+    tabla === 'equipos_computo'
+      ? 'serial_equipo'
+      : tabla === 'monitores'
+        ? 'serial_monitor'
+        : tabla === 'impresoras'
+          ? 'serial_impresora'
+          : tabla === 'stock_consumibles_it'
+            ? null
+            : 'serial';
 
   useEffect(() => {
     setForm(getInitialForm(tabla, registro));
@@ -298,9 +311,22 @@ export default function ITActivoFormModal({
                 : 'Si dejas el código vacío, el sistema autogenerará el correlativo oficial y lo registrará en bitácora.'}
             </div>
           </div>
-          <button type="button" className="it-btn it-btn-icon" onClick={onClose}>
-            <X size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {campoSerialTabla && (
+              <button
+                type="button"
+                className="it-btn it-btn-sm it-btn-teal"
+                onClick={() => setSerialScannerOpen(true)}
+                title="Escanear código de barras o QR del serial con la cámara"
+              >
+                <ScanBarcode size={14} />
+                <span>Escanear Serial</span>
+              </button>
+            )}
+            <button type="button" className="it-btn it-btn-icon" onClick={onClose}>
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
@@ -987,6 +1013,14 @@ export default function ITActivoFormModal({
           </div>
         </form>
       </div>
+
+      <ITSerialScannerModal
+        open={serialScannerOpen}
+        onClose={() => setSerialScannerOpen(false)}
+        onDetected={(serialLimpio) => {
+          if (campoSerialTabla) setField(campoSerialTabla, serialLimpio);
+        }}
+      />
     </div>
   );
 }

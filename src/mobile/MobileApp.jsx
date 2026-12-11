@@ -206,8 +206,8 @@ export default function MobileApp() {
     return (
       <div className="m-app-container" style={{ alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         <div className="m-splash-card">
-          <div className="m-splash-logo-box">
-            <img src="/logo.png" alt="Total Clean, C.A." style={{ height: 46, width: 'auto', display: 'block' }} />
+          <div className="m-splash-logo-box" style={{ background: '#0b1324', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+            <img src="/logo-tc-white-solid.png" alt="Total Clean, C.A." style={{ height: 48, width: 'auto', display: 'block' }} />
           </div>
           <div className="m-spinner-ring" />
           <div style={{ textAlign: 'center' }}>
@@ -228,6 +228,12 @@ export default function MobileApp() {
       {/* TopBar */}
       <header className="m-topbar">
         <div className="m-brand">
+          <img
+            src="/logo-tc-white-solid.png"
+            alt="Total Clean"
+            className="m-brand-logo-img"
+            style={{ height: '30px', maxWidth: '80px', objectFit: 'contain' }}
+          />
           <div className="m-brand-title">
             <div className="m-brand-header-row">
               <h1>SITC<span style={{ color: '#38bdf8' }}>.</span></h1>

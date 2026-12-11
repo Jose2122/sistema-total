@@ -13,6 +13,7 @@ export default function MobileRequisiciones({ currentUser, onPendingCountChange 
   const [filtroTab, setFiltroTab] = useState('por_aprobar'); // 'por_aprobar' | 'mi_equipo' | 'mis_solicitudes' | 'todas'
   const [busqueda, setBusqueda] = useState('');
   const [filtroGerencia, setFiltroGerencia] = useState('Todas');
+  const [filtroEstatus, setFiltroEstatus] = useState('Todos'); // 'Todos' | 'pendiente' | 'aprobada' | 'rechazada' | 'anulada'
   const [gerenciasDisponibles, setGerenciasDisponibles] = useState([]);
   const [analistasIds, setAnalistasIds] = useState([]);
 
@@ -203,6 +204,22 @@ export default function MobileRequisiciones({ currentUser, onPendingCountChange 
         return false;
       }
 
+      // Filtro de estatus (Anulada, Aprobada, Pendiente, Rechazada)
+      if (filtroEstatus !== 'Todos') {
+        const ea = (r.estado_aprobacion || '').toLowerCase();
+        const an = (r.aprobacion_nombre || '').toLowerCase();
+        const st = (r.estatus || r.estado || '').toLowerCase();
+        const esAnulada = ea.includes('anulad') || an.includes('anulad') || st.includes('anulad');
+        const esRechazada = ea.includes('rechaz') || an.includes('rechaz') || st.includes('rechaz');
+        const esAprobada = !esAnulada && !esRechazada && (ea === 'aprobado_final' || ea === 'aprobada' || r.aprobacion === true || an === 'aprobado');
+        const esPendiente = !esAnulada && !esRechazada && !esAprobada;
+
+        if (filtroEstatus === 'anulada' && !esAnulada) return false;
+        if (filtroEstatus === 'rechazada' && !esRechazada) return false;
+        if (filtroEstatus === 'aprobada' && !esAprobada) return false;
+        if (filtroEstatus === 'pendiente' && !esPendiente) return false;
+      }
+
       // Filtro de texto de búsqueda
       if (busqueda.trim()) {
         const query = busqueda.toLowerCase().trim();
@@ -216,7 +233,7 @@ export default function MobileRequisiciones({ currentUser, onPendingCountChange 
 
       return true;
     });
-  }, [requisiciones, filtroTab, filtroGerencia, busqueda, requiereMiAprobacion, esDeMiEquipo, currentUser]);
+  }, [requisiciones, filtroTab, filtroGerencia, filtroEstatus, busqueda, requiereMiAprobacion, esDeMiEquipo, currentUser]);
 
   // Handler de Aprobación
   const handleAprobar = async (req, tipoAprobacion) => {
@@ -407,10 +424,11 @@ export default function MobileRequisiciones({ currentUser, onPendingCountChange 
           />
         </div>
 
-        {gerenciasDisponibles.length > 0 && (
-          <div className="m-filters-row">
+        <div className="m-filters-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
+          {gerenciasDisponibles.length > 0 && (
             <select
               className="m-select"
+              style={{ flex: 1, minWidth: '130px' }}
               value={filtroGerencia}
               onChange={(e) => setFiltroGerencia(e.target.value)}
             >
@@ -419,17 +437,36 @@ export default function MobileRequisiciones({ currentUser, onPendingCountChange 
                 <option key={g} value={g}>{g}</option>
               ))}
             </select>
+          )}
 
-            <button
-              className="m-btn-icon"
-              title="Refrescar lista"
-              onClick={cargarRequisiciones}
-              disabled={loading}
-            >
-              <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-            </button>
-          </div>
-        )}
+          <select
+            className="m-select"
+            style={{ flex: 1, minWidth: '125px' }}
+            value={filtroEstatus}
+            onChange={(e) => {
+              const val = e.target.value;
+              setFiltroEstatus(val);
+              if (val !== 'Todos' && val !== 'pendiente' && filtroTab === 'por_aprobar') {
+                setFiltroTab('todas');
+              }
+            }}
+          >
+            <option value="Todos">Todos los estatus</option>
+            <option value="pendiente">⏳ Pendientes</option>
+            <option value="aprobada">✅ Aprobadas</option>
+            <option value="rechazada">❌ Rechazadas</option>
+            <option value="anulada">🚫 Anuladas</option>
+          </select>
+
+          <button
+            className="m-btn-icon"
+            title="Refrescar lista"
+            onClick={cargarRequisiciones}
+            disabled={loading}
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          </button>
+        </div>
       </div>
 
       {/* Lista de Requisiciones */}

@@ -25,9 +25,34 @@ import {
   History,
   X,
   ScanLine,
+  Flashlight,
+  ArrowLeftRight,
+  AlertTriangle,
+  Plus,
+  ScanBarcode,
 } from 'lucide-react';
-import { fetchAllITData, registrarMantenimiento } from '../services/itService';
-import { calcularSemaforoMtto, formatearFecha, ACCESORIO_LABEL_MAP } from '../constants/itConstants';
+import {
+  fetchAllITData,
+  registrarMantenimiento,
+  reasignarEquipo,
+  updateActivo,
+  createActivo,
+  registrarBitacora,
+} from '../services/itService';
+import {
+  calcularSemaforoMtto,
+  formatearFecha,
+  ACCESORIO_LABEL_MAP,
+  DEPARTAMENTOS_IT,
+  SUCURSALES_IT,
+  MARCAS_POR_TABLA,
+  CATEGORIAS_RED_INFRA,
+  CATEGORIAS_ENERGIA,
+  TIPOS_CAMARA,
+  CATEGORIAS_ACCESORIOS_MOVILIDAD,
+  CONEXIONES_IMPRESORA,
+} from '../constants/itConstants';
+import ITSerialScannerModal from '../components/IT/ITSerialScannerModal';
 
 const CAT_FILTERS = [
   { id: 'TODOS', label: 'Todos' },
@@ -96,14 +121,56 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
   const [activoSeleccionado, setActivoSeleccionado] = useState(null);
   const [registrandoMtto, setRegistrandoMtto] = useState(false);
 
-  // Escáner de cámara con jsQR + BarcodeDetector
+  // Escáner de cámara con jsQR + BarcodeDetector + Linterna (Torch)
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerStatus, setScannerStatus] = useState('Iniciando cámara...');
   const [scannerError, setScannerError] = useState('');
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const todosActivosRef = useRef([]);
+
+  // Acciones rápidas: Reasignar custodio y Reportar novedad/falla
+  const [modalAccion, setModalAccion] = useState(null); // null | 'reasignar' | 'novedad'
+  const [guardandoAccion, setGuardandoAccion] = useState(false);
+  const [reasigForm, setReasigForm] = useState({
+    sucursal: 'MCBO',
+    departamento: 'SIN ASIGNAR',
+    responsable: '',
+    motivo: '',
+  });
+  const [novedadForm, setNovedadForm] = useState({
+    tipo: 'OBSERVACIÓN / NOVEDAD',
+    detalle: '',
+    marcarEnRevision: false,
+  });
+
+  // Registro rápido de Nuevo Activo desde móvil + Escáner de Serial
+  const [modalNuevoOpen, setModalNuevoOpen] = useState(false);
+  const [serialScannerOpen, setSerialScannerOpen] = useState(false);
+  const [guardandoNuevo, setGuardandoNuevo] = useState(false);
+  const [nuevoForm, setNuevoForm] = useState({
+    tabla: 'equipos_computo',
+    sucursal: 'MCBO',
+    departamento: 'SIN ASIGNAR',
+    responsable: '',
+    tipo: 'LAPTOP',
+    marca: 'DELL',
+    modelo: '',
+    serial: '',
+    hostname: '',
+    estatus: 'NUEVO',
+    procesador: '',
+    ram_gb: '8',
+    tipo_ram: 'DDR4',
+    disco_gb: '256',
+    tipo_disco: 'SSD',
+    sistema_operativo: 'Windows 11 Pro x64',
+    extra1: '',
+    extra2: '',
+  });
 
   const ejecutadoPor = useMemo(() => {
     if (!currentUser) return 'SOPORTE IT';
@@ -372,9 +439,23 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    setTorchOn(false);
+    setTorchSupported(false);
     setScannerOpen(false);
     setScannerError('');
   }, []);
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks?.()[0];
+    if (!track) return;
+    try {
+      const next = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      setTorchOn(next);
+    } catch {
+      toast.error('No se pudo activar la linterna en este dispositivo.', { id: 'sitc-torch-err' });
+    }
+  };
 
   // Ciclo de vida real de cámara + decodificación jsQR + BarcodeDetector
   useEffect(() => {
@@ -409,6 +490,11 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
         }
 
         streamRef.current = stream;
+        const videoTrack = stream.getVideoTracks?.()[0];
+        const caps = videoTrack?.getCapabilities?.();
+        setTorchSupported(Boolean(caps?.torch));
+        setTorchOn(false);
+
         const videoEl = videoRef.current;
         if (!videoEl) return;
 
@@ -502,6 +588,256 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
     };
   }, [scannerOpen, cerrarScanner]);
 
+  const abrirModalReasignar = () => {
+    if (!activoSeleccionado) return;
+    setReasigForm({
+      sucursal: activoSeleccionado.sucursal || 'MCBO',
+      departamento: activoSeleccionado.departamento || 'SIN ASIGNAR',
+      responsable: activoSeleccionado.responsable === 'SIN ASIGNAR' ? '' : activoSeleccionado.responsable || '',
+      motivo: '',
+    });
+    setModalAccion('reasignar');
+  };
+
+  const abrirModalNovedad = () => {
+    setNovedadForm({ tipo: 'OBSERVACIÓN / NOVEDAD', detalle: '', marcarEnRevision: false });
+    setModalAccion('novedad');
+  };
+
+  const handleConfirmarReasignar = async (e) => {
+    e.preventDefault();
+    if (!activoSeleccionado) return;
+    const nuevoResp = reasigForm.responsable.trim().toUpperCase() || 'SIN ASIGNAR';
+    setGuardandoAccion(true);
+    try {
+      if (activoSeleccionado.tabla === 'equipos_computo') {
+        await reasignarEquipo(
+          activoSeleccionado.raw,
+          {
+            responsable: nuevoResp,
+            departamento: reasigForm.departamento,
+            sucursal: reasigForm.sucursal,
+            estatus: nuevoResp === 'SIN ASIGNAR' ? 'DISPONIBLE' : activoSeleccionado.raw.estatus || 'USADO',
+            acta_entrega: 'PENDIENTE',
+            tipo_movimiento: nuevoResp === 'SIN ASIGNAR' ? 'DEVOLUCIÓN / EGRESO' : 'ENTREGA / ASIGNACIÓN',
+            motivo_detalle: reasigForm.motivo.trim() || 'Reasignación rápida desde SITC Móvil (QR)',
+            sincronizarPerifericos: true,
+          },
+          ejecutadoPor
+        );
+      } else {
+        const payload = {
+          sucursal: reasigForm.sucursal,
+          departamento: reasigForm.departamento,
+        };
+        if (activoSeleccionado.tabla === 'impresoras') payload.responsable_usuario = nuevoResp;
+        else if (activoSeleccionado.tabla === 'energia_ups') payload.responsable_equipo = nuevoResp;
+        else if (activoSeleccionado.tabla === 'red_infraestructura') payload.ubicacion_nodo = nuevoResp;
+        else if (activoSeleccionado.tabla === 'camaras_cctv') payload.zona_ubicacion = nuevoResp;
+        else payload.responsable = nuevoResp;
+
+        await updateActivo(
+          activoSeleccionado.tabla,
+          activoSeleccionado.raw.id,
+          payload,
+          activoSeleccionado.raw,
+          ejecutadoPor
+        );
+      }
+      toast.success(`Activo ${activoSeleccionado.codigo} reasignado a ${nuevoResp}`, { id: 'sitc-qr-action' });
+      setModalAccion(null);
+      await cargarDatos(true);
+    } catch (err) {
+      toast.error(`Error al reasignar: ${err.message}`, { id: 'sitc-qr-action' });
+    } finally {
+      setGuardandoAccion(false);
+    }
+  };
+
+  const handleConfirmarNovedad = async (e) => {
+    e.preventDefault();
+    if (!activoSeleccionado || !novedadForm.detalle.trim()) {
+      toast.error('Describe brevemente la novedad o falla.', { id: 'sitc-qr-action' });
+      return;
+    }
+    setGuardandoAccion(true);
+    try {
+      const tipoMov = novedadForm.tipo === 'INGRESO A TALLER' ? 'INGRESO A TALLER' : 'MANTENIMIENTO PREVENTIVO';
+      await registrarBitacora({
+        id_activo: activoSeleccionado.codigo,
+        sucursal: activoSeleccionado.sucursal || 'MCBO',
+        tipo_movimiento: tipoMov,
+        usuario_anterior: activoSeleccionado.responsable || 'SIN ASIGNAR',
+        usuario_nuevo: activoSeleccionado.responsable || 'SIN ASIGNAR',
+        departamento: activoSeleccionado.departamento || 'SIN ASIGNAR',
+        motivo_detalle: `[${novedadForm.tipo} — Móvil] ${novedadForm.detalle.trim()}`,
+        ejecutado_por: ejecutadoPor,
+      });
+
+      if (novedadForm.marcarEnRevision) {
+        const patch =
+          activoSeleccionado.tabla === 'equipos_computo'
+            ? { estatus: 'EN REVISION' }
+            : activoSeleccionado.tabla === 'impresoras' || activoSeleccionado.tabla === 'camaras_cctv'
+              ? { estado: 'EN REVISION' }
+              : { estado: 'CON DETALLE' };
+        await updateActivo(activoSeleccionado.tabla, activoSeleccionado.raw.id, patch, null, ejecutadoPor);
+      }
+
+      toast.success(`Novedad registrada en bitácora para ${activoSeleccionado.codigo}`, { id: 'sitc-qr-action' });
+      setModalAccion(null);
+      await cargarDatos(true);
+    } catch (err) {
+      toast.error(`Error al reportar novedad: ${err.message}`, { id: 'sitc-qr-action' });
+    } finally {
+      setGuardandoAccion(false);
+    }
+  };
+
+  const abrirModalNuevo = () => {
+    setNuevoForm({
+      tabla: 'equipos_computo',
+      sucursal: sedeFiltro === 'TODAS' ? 'MCBO' : sedeFiltro,
+      departamento: 'SIN ASIGNAR',
+      responsable: '',
+      tipo: 'LAPTOP',
+      marca: '',
+      modelo: '',
+      serial: '',
+      hostname: '',
+      estatus: 'NUEVO',
+      procesador: '',
+      ram_gb: '8',
+      tipo_ram: 'DDR4',
+      disco_gb: '256',
+      tipo_disco: 'SSD',
+      sistema_operativo: 'Windows 11 Pro x64',
+      extra1: '',
+      extra2: '',
+    });
+    setModalNuevoOpen(true);
+  };
+
+  const handleCrearNuevoActivo = async (e) => {
+    e.preventDefault();
+    setGuardandoNuevo(true);
+    try {
+      const tabla = nuevoForm.tabla;
+      const resp = nuevoForm.responsable.trim().toUpperCase() || 'SIN ASIGNAR';
+      const marca = nuevoForm.marca.trim().toUpperCase() || 'N/A';
+      const modelo = nuevoForm.modelo.trim() || 'N/A';
+      const serial = nuevoForm.serial.trim().toUpperCase() || 'SIN SERIAL';
+
+      let payload = {};
+      if (tabla === 'equipos_computo') {
+        payload = {
+          sucursal: nuevoForm.sucursal,
+          departamento: nuevoForm.departamento,
+          responsable: resp,
+          hostname: nuevoForm.hostname.trim().toUpperCase() || 'SIN HOSTNAME',
+          tipo: nuevoForm.tipo || 'LAPTOP',
+          marca,
+          modelo,
+          serial_equipo: serial,
+          estatus: nuevoForm.estatus || 'NUEVO',
+          acta_entrega: 'PENDIENTE',
+          procesador: nuevoForm.procesador.trim() || 'N/A',
+          ram_gb: parseInt(nuevoForm.ram_gb, 10) || 0,
+          tipo_ram: nuevoForm.tipo_ram || 'DDR4',
+          disco_gb: parseInt(nuevoForm.disco_gb, 10) || 0,
+          tipo_disco: nuevoForm.tipo_disco || 'SSD',
+          sistema_operativo: nuevoForm.sistema_operativo.trim() || 'N/A',
+          estado_bateria: nuevoForm.tipo === 'LAPTOP' ? 'OPERATIVA' : 'N/A (ESCRITORIO)',
+          ultimo_mtto: null,
+          proximo_mtto: null,
+        };
+      } else if (tabla === 'monitores') {
+        payload = {
+          sucursal: nuevoForm.sucursal,
+          departamento: nuevoForm.departamento,
+          responsable: resp,
+          marca,
+          tamano_pulgadas: nuevoForm.extra1.trim() || '22"',
+          serial_monitor: serial,
+          descripcion_completa: `${marca} ${nuevoForm.extra1.trim() || ''} ${modelo}`.trim(),
+          estado: 'OPERATIVO',
+        };
+      } else if (tabla === 'impresoras') {
+        payload = {
+          sucursal: nuevoForm.sucursal,
+          departamento: nuevoForm.departamento,
+          responsable_usuario: resp,
+          marca,
+          modelo,
+          serial_impresora: serial,
+          conexion: nuevoForm.extra1 || 'USB / WI-FI',
+          estado: 'OPERATIVA',
+        };
+      } else if (tabla === 'red_infraestructura') {
+        payload = {
+          sucursal: nuevoForm.sucursal,
+          categoria: nuevoForm.tipo || 'ROUTER',
+          departamento: nuevoForm.departamento,
+          ubicacion_nodo: resp === 'SIN ASIGNAR' ? 'NODO PRINCIPAL' : resp,
+          marca,
+          modelo,
+          serial,
+          capacidad_puertos: nuevoForm.extra1.trim() || 'N/A',
+          ssid_red: nuevoForm.extra2.trim() || 'N/A',
+          estado: 'OPERATIVO',
+        };
+      } else if (tabla === 'energia_ups') {
+        payload = {
+          sucursal: nuevoForm.sucursal,
+          categoria: nuevoForm.tipo || 'UPS / RESPALDO',
+          departamento: nuevoForm.departamento,
+          responsable_equipo: resp,
+          marca,
+          modelo,
+          serial,
+          capacidad_va: nuevoForm.extra1.trim() || 'N/A',
+          nro_tomas: nuevoForm.extra2.trim() || 'N/A',
+          estado: 'OPERATIVO',
+        };
+      } else if (tabla === 'camaras_cctv') {
+        payload = {
+          sucursal: nuevoForm.sucursal,
+          zona_ubicacion: resp === 'SIN ASIGNAR' ? 'AREA GENERAL' : resp,
+          tipo: nuevoForm.tipo || 'CAMARA IP',
+          marca,
+          modelo,
+          serial,
+          ip_o_canal: nuevoForm.extra1.trim() || 'Total Clean IoT',
+          resolucion: nuevoForm.extra2.trim() || '1080p / 2MP',
+          vision_nocturna: true,
+          estado: 'OPERATIVA',
+        };
+      } else {
+        payload = {
+          sucursal: nuevoForm.sucursal,
+          categoria: nuevoForm.tipo || 'CLL',
+          departamento: nuevoForm.departamento,
+          responsable: resp,
+          marca,
+          modelo,
+          serial,
+          detalle_adicional: nuevoForm.extra1.trim() || '',
+          estado: 'OPERATIVO',
+        };
+      }
+
+      const created = await createActivo(tabla, payload, ejecutadoPor);
+      const codCreado = created.id_activo || created.id_monitor || created.id_impresora || created.id_camara || '';
+      toast.success(`Activo registrado: ${codCreado}`, { id: 'sitc-nuevo-activo' });
+      setModalNuevoOpen(false);
+      await cargarDatos(true);
+    } catch (err) {
+      toast.error(`Error al registrar activo: ${err.message}`, { id: 'sitc-nuevo-activo' });
+    } finally {
+      setGuardandoNuevo(false);
+    }
+  };
+
   const handleRegistrarMtto = async () => {
     if (!activoSeleccionado || !activoSeleccionado.semaforo) return;
     setRegistrandoMtto(true);
@@ -577,28 +913,54 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
             gap: 14,
           }}
         >
-          <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <span style={{ fontWeight: 800, color: '#ffffff', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 8 }}>
               <QrCode size={20} color="#38bdf8" /> Escanear QR
             </span>
-            <button
-              type="button"
-              onClick={cerrarScanner}
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                background: 'rgba(255,255,255,0.1)',
-                border: '1px solid rgba(255,255,255,0.18)',
-                color: '#ffffff',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <X size={20} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {torchSupported && (
+                <button
+                  type="button"
+                  onClick={toggleTorch}
+                  title={torchOn ? 'Apagar linterna' : 'Encender linterna'}
+                  style={{
+                    height: 40,
+                    padding: '0 12px',
+                    borderRadius: 12,
+                    background: torchOn ? 'rgba(245, 158, 11, 0.28)' : 'rgba(255,255,255,0.1)',
+                    border: torchOn ? '1.5px solid #fbbf24' : '1px solid rgba(255,255,255,0.18)',
+                    color: torchOn ? '#fde68a' : '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Flashlight size={17} />
+                  <span>{torchOn ? 'Luz ON' : 'Linterna'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={cerrarScanner}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  background: 'rgba(255,255,255,0.1)',
+                  border: '1px solid rgba(255,255,255,0.18)',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={20} />
+              </button>
+            </div>
           </div>
 
           {scannerError ? (
@@ -929,6 +1291,55 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
           </div>
         </div>
 
+        {/* Acciones Rápidas en Campo */}
+        {activoSeleccionado.tabla !== 'equipos_inactivos' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <button
+              type="button"
+              onClick={abrirModalReasignar}
+              style={{
+                height: 44,
+                borderRadius: 13,
+                background: 'rgba(37, 99, 235, 0.2)',
+                border: '1px solid rgba(59, 130, 246, 0.45)',
+                color: '#93c5fd',
+                fontSize: '0.84rem',
+                fontWeight: 800,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                cursor: 'pointer',
+              }}
+            >
+              <ArrowLeftRight size={16} />
+              <span>Reasignar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={abrirModalNovedad}
+              style={{
+                height: 44,
+                borderRadius: 13,
+                background: 'rgba(245, 158, 11, 0.16)',
+                border: '1px solid rgba(245, 158, 11, 0.42)',
+                color: '#fcd34d',
+                fontSize: '0.84rem',
+                fontWeight: 800,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                cursor: 'pointer',
+              }}
+            >
+              <AlertTriangle size={16} />
+              <span>Reportar Falla</span>
+            </button>
+          </div>
+        )}
+
         {/* Mantenimiento Preventivo */}
         {sem && (
           <div className="m-card" style={{ padding: 16, gap: 12 }}>
@@ -1093,6 +1504,205 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
         )}
 
         {renderScannerModal()}
+
+        {/* Bottom Sheet: Reasignar Custodio */}
+        {modalAccion === 'reasignar' && (
+          <div className="m-modal-overlay" onClick={() => setModalAccion(null)}>
+            <form
+              className="m-modal-sheet"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleConfirmarReasignar}
+              style={{ gap: 12 }}
+            >
+              <div className="m-modal-header" style={{ marginBottom: 4 }}>
+                <h3 className="m-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <ArrowLeftRight size={18} color="#38bdf8" /> Reasignar {activoSeleccionado.codigo}
+                </h3>
+                <button type="button" className="m-btn-icon" onClick={() => setModalAccion(null)}>
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', color: '#94a3b8', marginBottom: 4 }}>Sucursal / Sede</label>
+                  <select
+                    className="m-select"
+                    style={{ width: '100%' }}
+                    value={reasigForm.sucursal}
+                    onChange={(e) => setReasigForm((p) => ({ ...p, sucursal: e.target.value }))}
+                  >
+                    {SUCURSALES_IT.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', color: '#94a3b8', marginBottom: 4 }}>Departamento</label>
+                  <select
+                    className="m-select"
+                    style={{ width: '100%' }}
+                    value={reasigForm.departamento}
+                    onChange={(e) => setReasigForm((p) => ({ ...p, departamento: e.target.value }))}
+                  >
+                    {DEPARTAMENTOS_IT.map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', color: '#94a3b8', marginBottom: 4 }}>
+                    Nuevo Responsable / Custodio
+                  </label>
+                  <input
+                    type="text"
+                    className="m-search-input"
+                    style={{
+                      width: '100%',
+                      background: '#121c32',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      borderRadius: 12,
+                      padding: '10px 12px',
+                      boxSizing: 'border-box',
+                    }}
+                    placeholder="Ej. MARÍA PÉREZ (vacío = SIN ASIGNAR)"
+                    value={reasigForm.responsable}
+                    onChange={(e) => setReasigForm((p) => ({ ...p, responsable: e.target.value }))}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', color: '#94a3b8', marginBottom: 4 }}>Motivo / Nota</label>
+                  <input
+                    type="text"
+                    className="m-search-input"
+                    style={{
+                      width: '100%',
+                      background: '#121c32',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      borderRadius: 12,
+                      padding: '10px 12px',
+                      boxSizing: 'border-box',
+                    }}
+                    placeholder="Ej. Traslado de puesto o entrega nueva"
+                    value={reasigForm.motivo}
+                    onChange={(e) => setReasigForm((p) => ({ ...p, motivo: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={guardandoAccion}
+                style={{
+                  flex: 'none',
+                  width: '100%',
+                  height: 46,
+                  borderRadius: 14,
+                  background: 'linear-gradient(135deg, #0284c7, #2563eb)',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '0.92rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  marginTop: 4,
+                }}
+              >
+                {guardandoAccion ? 'Guardando...' : 'Confirmar Reasignación'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* Bottom Sheet: Reportar Novedad / Falla */}
+        {modalAccion === 'novedad' && (
+          <div className="m-modal-overlay" onClick={() => setModalAccion(null)}>
+            <form
+              className="m-modal-sheet"
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleConfirmarNovedad}
+              style={{ gap: 12 }}
+            >
+              <div className="m-modal-header" style={{ marginBottom: 4 }}>
+                <h3 className="m-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <AlertTriangle size={18} color="#fbbf24" /> Reportar Falla — {activoSeleccionado.codigo}
+                </h3>
+                <button type="button" className="m-btn-icon" onClick={() => setModalAccion(null)}>
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', color: '#94a3b8', marginBottom: 4 }}>Tipo de reporte</label>
+                  <select
+                    className="m-select"
+                    style={{ width: '100%' }}
+                    value={novedadForm.tipo}
+                    onChange={(e) => setNovedadForm((p) => ({ ...p, tipo: e.target.value }))}
+                  >
+                    <option value="OBSERVACIÓN / NOVEDAD">Novedad / Falla operativa</option>
+                    <option value="INGRESO A TALLER">Requiere ingreso a taller</option>
+                    <option value="INSPECCIÓN EN CAMPO">Inspección / Nota técnica</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', color: '#94a3b8', marginBottom: 4 }}>Detalle *</label>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Describe qué falla presenta o qué novedad encontraste..."
+                    value={novedadForm.detalle}
+                    onChange={(e) => setNovedadForm((p) => ({ ...p, detalle: e.target.value }))}
+                    style={{
+                      width: '100%',
+                      background: '#121c32',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      borderRadius: 12,
+                      padding: '10px 12px',
+                      color: '#ffffff',
+                      fontSize: '0.88rem',
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#cbd5e1', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={novedadForm.marcarEnRevision}
+                    onChange={(e) => setNovedadForm((p) => ({ ...p, marcarEnRevision: e.target.checked }))}
+                  />
+                  <span>Cambiar estatus del activo a En Revisión / Con Detalle</span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={guardandoAccion}
+                style={{
+                  flex: 'none',
+                  width: '100%',
+                  height: 46,
+                  borderRadius: 14,
+                  background: 'linear-gradient(135deg, #d97706, #b45309)',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '0.92rem',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  marginTop: 4,
+                }}
+              >
+                {guardandoAccion ? 'Registrando...' : 'Guardar en Bitácora'}
+              </button>
+            </form>
+          </div>
+        )}
       </div>
     );
   }
@@ -1131,30 +1741,57 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setScannerOpen(true)}
-          style={{
-            flex: 'none',
-            width: '100%',
-            height: 44,
-            borderRadius: 13,
-            background: 'linear-gradient(135deg, #10b981, #059669)',
-            border: 'none',
-            color: '#ffffff',
-            fontSize: '0.9rem',
-            fontWeight: 800,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
-          }}
-        >
-          <ScanLine size={18} />
-          <span>Escanear Código QR</span>
-        </button>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            style={{
+              flex: 'none',
+              width: '100%',
+              height: 44,
+              borderRadius: 13,
+              background: 'linear-gradient(135deg, #10b981, #059669)',
+              border: 'none',
+              color: '#ffffff',
+              fontSize: '0.86rem',
+              fontWeight: 800,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
+            }}
+          >
+            <ScanLine size={17} />
+            <span>Escanear QR</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={abrirModalNuevo}
+            style={{
+              flex: 'none',
+              width: '100%',
+              height: 44,
+              borderRadius: 13,
+              background: 'linear-gradient(135deg, #0284c7, #2563eb)',
+              border: 'none',
+              color: '#ffffff',
+              fontSize: '0.86rem',
+              fontWeight: 800,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)',
+            }}
+          >
+            <Plus size={17} />
+            <span>Nuevo Equipo</span>
+          </button>
+        </div>
       </div>
 
       {/* Buscador */}
@@ -1297,6 +1934,377 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
       </div>
 
       {renderScannerModal()}
+
+      {/* Bottom Sheet: Registrar Nuevo Equipo desde Móvil */}
+      {modalNuevoOpen && (
+        <div className="m-modal-overlay" onClick={() => setModalNuevoOpen(false)}>
+          <form
+            className="m-modal-sheet"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCrearNuevoActivo}
+            style={{ maxHeight: '90vh', overflowY: 'auto', gap: 11 }}
+          >
+            <div className="m-modal-header" style={{ marginBottom: 4 }}>
+              <h3 className="m-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Plus size={18} color="#38bdf8" /> Registrar Nuevo Activo
+              </h3>
+              <button type="button" className="m-btn-icon" onClick={() => setModalNuevoOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Categoría */}
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Categoría *</label>
+                <select
+                  className="m-select"
+                  style={{ width: '100%' }}
+                  value={nuevoForm.tabla}
+                  onChange={(e) => {
+                    const t = e.target.value;
+                    const defaultTipo =
+                      t === 'equipos_computo'
+                        ? 'LAPTOP'
+                        : t === 'red_infraestructura'
+                          ? 'ROUTER'
+                          : t === 'energia_ups'
+                            ? 'UPS / RESPALDO'
+                            : t === 'camaras_cctv'
+                              ? 'CAMARA IP'
+                              : t === 'accesorios_movilidad'
+                                ? 'CLL'
+                                : '';
+                    setNuevoForm((p) => ({ ...p, tabla: t, tipo: defaultTipo, extra1: '', extra2: '' }));
+                  }}
+                >
+                  <option value="equipos_computo">Computador (PC / Laptop)</option>
+                  <option value="monitores">Monitor Externo</option>
+                  <option value="impresoras">Impresora / Multifuncional</option>
+                  <option value="red_infraestructura">Red (Router / Switch / AP / Starlink)</option>
+                  <option value="energia_ups">Energía / UPS / Mini UPS</option>
+                  <option value="camaras_cctv">Seguridad / Cámara CCTV</option>
+                  <option value="accesorios_movilidad">Movilidad / Accesorio</option>
+                </select>
+              </div>
+
+              {/* Tipo + Sucursal */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Sede *</label>
+                  <select
+                    className="m-select"
+                    style={{ width: '100%' }}
+                    value={nuevoForm.sucursal}
+                    onChange={(e) => setNuevoForm((p) => ({ ...p, sucursal: e.target.value }))}
+                  >
+                    {SUCURSALES_IT.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {nuevoForm.tabla === 'equipos_computo' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Tipo *</label>
+                    <select
+                      className="m-select"
+                      style={{ width: '100%' }}
+                      value={nuevoForm.tipo}
+                      onChange={(e) => setNuevoForm((p) => ({ ...p, tipo: e.target.value }))}
+                    >
+                      <option value="LAPTOP">LAPTOP</option>
+                      <option value="PC">PC</option>
+                    </select>
+                  </div>
+                )}
+
+                {nuevoForm.tabla === 'red_infraestructura' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Tipo Red</label>
+                    <select
+                      className="m-select"
+                      style={{ width: '100%' }}
+                      value={nuevoForm.tipo}
+                      onChange={(e) => setNuevoForm((p) => ({ ...p, tipo: e.target.value }))}
+                    >
+                      {CATEGORIAS_RED_INFRA.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                )}
+
+                {nuevoForm.tabla === 'energia_ups' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Tipo Energía</label>
+                    <select
+                      className="m-select"
+                      style={{ width: '100%' }}
+                      value={nuevoForm.tipo}
+                      onChange={(e) => setNuevoForm((p) => ({ ...p, tipo: e.target.value }))}
+                    >
+                      {CATEGORIAS_ENERGIA.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                )}
+
+                {nuevoForm.tabla === 'camaras_cctv' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Tipo CCTV</label>
+                    <select
+                      className="m-select"
+                      style={{ width: '100%' }}
+                      value={nuevoForm.tipo}
+                      onChange={(e) => setNuevoForm((p) => ({ ...p, tipo: e.target.value }))}
+                    >
+                      {TIPOS_CAMARA.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                )}
+
+                {nuevoForm.tabla === 'accesorios_movilidad' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Tipo Accesorio</label>
+                    <select
+                      className="m-select"
+                      style={{ width: '100%' }}
+                      value={nuevoForm.tipo}
+                      onChange={(e) => setNuevoForm((p) => ({ ...p, tipo: e.target.value }))}
+                    >
+                      {CATEGORIAS_ACCESORIOS_MOVILIDAD.map((c) => <option key={c.sigla} value={c.sigla}>{c.label}</option>)}
+                    </select>
+                  </div>
+                )}
+
+                {nuevoForm.tabla === 'monitores' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Tamaño</label>
+                    <input
+                      type="text"
+                      className="m-search-input"
+                      style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 11px', boxSizing: 'border-box' }}
+                      placeholder='Ej. 22"'
+                      value={nuevoForm.extra1}
+                      onChange={(e) => setNuevoForm((p) => ({ ...p, extra1: e.target.value }))}
+                    />
+                  </div>
+                )}
+
+                {nuevoForm.tabla === 'impresoras' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Conexión</label>
+                    <select
+                      className="m-select"
+                      style={{ width: '100%' }}
+                      value={nuevoForm.extra1 || 'USB / WI-FI'}
+                      onChange={(e) => setNuevoForm((p) => ({ ...p, extra1: e.target.value }))}
+                    >
+                      {CONEXIONES_IMPRESORA.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Departamento y Responsable */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Departamento</label>
+                  <select
+                    className="m-select"
+                    style={{ width: '100%' }}
+                    value={nuevoForm.departamento}
+                    onChange={(e) => setNuevoForm((p) => ({ ...p, departamento: e.target.value }))}
+                  >
+                    {DEPARTAMENTOS_IT.map((d) => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>
+                    {nuevoForm.tabla === 'camaras_cctv' ? 'Zona / Ubicación' : 'Responsable'}
+                  </label>
+                  <input
+                    type="text"
+                    className="m-search-input"
+                    style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 11px', boxSizing: 'border-box' }}
+                    placeholder={nuevoForm.tabla === 'camaras_cctv' ? 'Ej. GARITA ENTRADA' : 'Ej. JUAN PÉREZ'}
+                    value={nuevoForm.responsable}
+                    onChange={(e) => setNuevoForm((p) => ({ ...p, responsable: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              {/* Marca y Modelo */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Marca *</label>
+                  <input
+                    type="text"
+                    list="m-marcas-list"
+                    required
+                    className="m-search-input"
+                    style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 11px', boxSizing: 'border-box' }}
+                    placeholder="Ej. DELL, HP, IMOU..."
+                    value={nuevoForm.marca}
+                    onChange={(e) => setNuevoForm((p) => ({ ...p, marca: e.target.value }))}
+                  />
+                  <datalist id="m-marcas-list">
+                    {(MARCAS_POR_TABLA[nuevoForm.tabla] || []).map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Modelo</label>
+                  <input
+                    type="text"
+                    className="m-search-input"
+                    style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 11px', boxSizing: 'border-box' }}
+                    placeholder="Ej. Latitude 5400"
+                    value={nuevoForm.modelo}
+                    onChange={(e) => setNuevoForm((p) => ({ ...p, modelo: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              {/* Serial + Botón Escáner Automático */}
+              <div>
+                <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>
+                  Serial del Equipo (escribe o escanea con cámara)
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="text"
+                    className="m-search-input"
+                    style={{
+                      flex: 1,
+                      background: '#121c32',
+                      border: '1px solid rgba(56, 189, 248, 0.35)',
+                      borderRadius: 12,
+                      padding: '9px 11px',
+                      fontFamily: 'monospace',
+                      boxSizing: 'border-box',
+                    }}
+                    placeholder="Ej. 5CG72449HP"
+                    value={nuevoForm.serial}
+                    onChange={(e) => setNuevoForm((p) => ({ ...p, serial: e.target.value.toUpperCase() }))}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSerialScannerOpen(true)}
+                    style={{
+                      flex: 'none',
+                      padding: '0 12px',
+                      borderRadius: 12,
+                      background: 'rgba(56, 189, 248, 0.18)',
+                      border: '1.5px solid rgba(56, 189, 248, 0.45)',
+                      color: '#38bdf8',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ScanBarcode size={17} />
+                    <span>Escanear</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Campos técnicos rápidos si es PC / Laptop */}
+              {nuevoForm.tabla === 'equipos_computo' && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Hostname</label>
+                      <input
+                        type="text"
+                        className="m-search-input"
+                        style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 11px', boxSizing: 'border-box' }}
+                        placeholder="Ej. TC-DELL76"
+                        value={nuevoForm.hostname}
+                        onChange={(e) => setNuevoForm((p) => ({ ...p, hostname: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Procesador</label>
+                      <input
+                        type="text"
+                        className="m-search-input"
+                        style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 11px', boxSizing: 'border-box' }}
+                        placeholder="Ej. Core i5 8va Gen"
+                        value={nuevoForm.procesador}
+                        onChange={(e) => setNuevoForm((p) => ({ ...p, procesador: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>RAM (GB)</label>
+                      <input
+                        type="number"
+                        className="m-search-input"
+                        style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 10px', boxSizing: 'border-box' }}
+                        value={nuevoForm.ram_gb}
+                        onChange={(e) => setNuevoForm((p) => ({ ...p, ram_gb: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Disco (GB)</label>
+                      <input
+                        type="number"
+                        className="m-search-input"
+                        style={{ width: '100%', background: '#121c32', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 12, padding: '9px 10px', boxSizing: 'border-box' }}
+                        value={nuevoForm.disco_gb}
+                        onChange={(e) => setNuevoForm((p) => ({ ...p, disco_gb: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', color: '#94a3b8', marginBottom: 4 }}>Estatus</label>
+                      <select
+                        className="m-select"
+                        style={{ width: '100%' }}
+                        value={nuevoForm.estatus}
+                        onChange={(e) => setNuevoForm((p) => ({ ...p, estatus: e.target.value }))}
+                      >
+                        <option value="NUEVO">NUEVO</option>
+                        <option value="USADO">USADO</option>
+                        <option value="DISPONIBLE">DISPONIBLE</option>
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={guardandoNuevo}
+              style={{
+                flex: 'none',
+                width: '100%',
+                height: 46,
+                borderRadius: 14,
+                background: 'linear-gradient(135deg, #10b981, #059669)',
+                border: 'none',
+                color: '#ffffff',
+                fontSize: '0.92rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                marginTop: 6,
+              }}
+            >
+              {guardandoNuevo ? 'Guardando...' : 'Guardar Nuevo Activo'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      <ITSerialScannerModal
+        open={serialScannerOpen}
+        onClose={() => setSerialScannerOpen(false)}
+        onDetected={(serialLimpio) => setNuevoForm((p) => ({ ...p, serial: serialLimpio }))}
+      />
     </div>
   );
 }
