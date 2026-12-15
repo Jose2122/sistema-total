@@ -1,6 +1,75 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
+// Opción A — WhatsApp Automático (soporta Meta WhatsApp Cloud API o Evolution API)
+const WHATSAPP_TOKEN = Deno.env.get('WHATSAPP_TOKEN');
+const WHATSAPP_PHONE_ID = Deno.env.get('WHATSAPP_PHONE_ID');
+const EVOLUTION_API_URL = Deno.env.get('EVOLUTION_API_URL');
+const EVOLUTION_API_KEY = Deno.env.get('EVOLUTION_API_KEY');
+const EVOLUTION_INSTANCE = Deno.env.get('EVOLUTION_INSTANCE');
+
+async function enviarWhatsAppAutomatico(telefonos: string[], mensaje: string) {
+  if (!telefonos || telefonos.length === 0) {
+    return { skipped: true, reason: 'Sin teléfonos de aprobadores configurados' };
+  }
+
+  // 1. Meta WhatsApp Cloud API oficial
+  if (WHATSAPP_TOKEN && WHATSAPP_PHONE_ID) {
+    const results = [];
+    for (const tel of telefonos) {
+      try {
+        const resp = await fetch(`https://graph.facebook.com/v20.0/${WHATSAPP_PHONE_ID}/messages`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${WHATSAPP_TOKEN}`,
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: tel,
+            type: 'text',
+            text: { preview_url: true, body: mensaje },
+          }),
+        });
+        results.push({ tel, ok: resp.ok, status: resp.status });
+      } catch (err: any) {
+        results.push({ tel, ok: false, error: err?.message || 'Error Meta API' });
+      }
+    }
+    return { provider: 'meta_cloud_api', results };
+  }
+
+  // 2. Evolution API (WhatsApp vinculado por QR corporativo)
+  if (EVOLUTION_API_URL && EVOLUTION_API_KEY && EVOLUTION_INSTANCE) {
+    const base = EVOLUTION_API_URL.replace(/\/+$/, '');
+    const results = [];
+    for (const tel of telefonos) {
+      try {
+        const resp = await fetch(`${base}/message/sendText/${EVOLUTION_INSTANCE}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': EVOLUTION_API_KEY,
+          },
+          body: JSON.stringify({
+            number: tel,
+            text: mensaje,
+            linkPreview: true,
+          }),
+        });
+        results.push({ tel, ok: resp.ok, status: resp.status });
+      } catch (err: any) {
+        results.push({ tel, ok: false, error: err?.message || 'Error Evolution API' });
+      }
+    }
+    return { provider: 'evolution_api', results };
+  }
+
+  return {
+    skipped: true,
+    reason: 'Configura WHATSAPP_TOKEN + WHATSAPP_PHONE_ID (Meta) o EVOLUTION_API_URL + EVOLUTION_API_KEY + EVOLUTION_INSTANCE en Supabase Secrets',
+  };
+}
 
 const COLORES = {
   fondo_oscuro: '#1f2937', // Gris pizarra elegante
@@ -65,8 +134,15 @@ serve(async (req) => {
       </tr>
     `).join('') || `<tr><td colspan="2" style="padding: 20px; text-align: center; color: ${COLORES.texto_secundario}; font-size: 14px;">No hay artículos registrados</td></tr>`;
 
+    // Enlace directo inteligente de aprobación (abre en SITC Móvil en teléfonos o en PC en escritorio)
+    const siteUrl = (body.site_url || Deno.env.get('SITE_URL') || 'https://sitc.totalclean.com.ve').replace(/\/+$/, '');
+    const correlativoVal = String(datos.correlativo || datos.correlativo_req || '').trim();
+    const urlAprobacion = correlativoVal
+      ? `${siteUrl}/aprobar-req/${encodeURIComponent(correlativoVal)}`
+      : `${siteUrl}/dashboard?tab=requisiciones`;
+
     // Asunto adaptado: Pendiente por Aprobación
-    const subject = `📝 [Pendiente por Aprobación] Requisición de ${datos.solicitante} | C. Costo: ${datos.centro_costo || 'N/A'}`;
+    const subject = `📝 [Pendiente por Aprobación] ${correlativoVal ? `${correlativoVal} — ` : ''}Requisición de ${datos.solicitante} | C. Costo: ${datos.centro_costo || 'N/A'}`;
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -139,9 +215,9 @@ serve(async (req) => {
                 </div>
 
                 <div style="text-align: center;">
-                  <a href="${Deno.env.get('SITE_URL') || 'https://sitc.totalclean.com.ve'}/dashboard?tab=requisiciones" 
+                  <a href="${urlAprobacion}" 
                      style="background-color: ${COLORES.fondo_boton}; color: white; padding: 16px 35px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block; font-size: 14px; letter-spacing: 0.5px;">
-                    VER REQUISICIÓN EN SITC
+                    REVISAR Y APROBAR EN SITC
                   </a>
                 </div>
               </div>
@@ -157,8 +233,31 @@ serve(async (req) => {
       }),
     });
 
-    const result = await res.json();
-    return new Response(JSON.stringify(result), {
+    const emailResult = await res.json();
+
+    // Opción A: Envío automático de WhatsApp si hay teléfonos y proveedor configurado
+    const rawWa = body.whatsapp_to || datos.whatsapp_to || [];
+    const telefonosWa: string[] = (Array.isArray(rawWa) ? rawWa : String(rawWa).split(','))
+      .map((t: any) => String(t || '').replace(/\D/g, ''))
+      .filter((t: string) => t.length >= 10);
+
+    const mensajeWa = [
+      '📝 *Requisición Pendiente de Aprobación — SITC*',
+      correlativoVal ? `• *Correlativo:* ${correlativoVal}` : null,
+      `• *Solicitante:* ${datos.solicitante || 'N/A'}`,
+      `• *Gerencia:* ${datos.gerencia || 'Operaciones'}`,
+      `• *Centro de Costo:* ${datos.centro_costo || 'N/A'}`,
+      datos.etapa ? `• *Etapa:* ${datos.etapa}` : null,
+      '',
+      '👉 *Revisar y aprobar en SITC:*',
+      urlAprobacion,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const whatsappResult = await enviarWhatsAppAutomatico(telefonosWa, mensajeWa);
+
+    return new Response(JSON.stringify({ email: emailResult, whatsapp: whatsappResult, url_aprobacion: urlAprobacion }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });

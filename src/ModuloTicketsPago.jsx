@@ -1033,7 +1033,10 @@ const ModuloTicketsPago = () => {
           // Ven emitidos/parciales/pagados + tickets de Maracaibo/MCBO + donde son solicitante o gerente o aprobador + tickets de su departamento + pendientes de aprobación
           const deptoMatch = activeUser.departamento || '';
           let orFiltrosContabil = [
-            'status.in.("EMITIDO","Parcial","Pagado")',
+            'status.ilike.emitido',
+            'status.ilike.parcial',
+            'status.ilike.pagado',
+            'status.ilike.completado',
             `usuario_id.eq.${userIdMatch}`,
             `gerente_nombre.ilike.%${nombreMatch}%`,
             `aprobador_id.eq.${userIdMatch}`,
@@ -1469,13 +1472,24 @@ const ModuloTicketsPago = () => {
         const estimadoPendiente = (Number(r.cantidad_pendiente) || 0) * Number(r.pu_estimado || r.pu || 0);
         return acc + ejecutadoItem + estimadoPendiente;
       }, 0);
+      const tieneComprasRestantes = renglonesActualizados.some(item => (item.cantidad_comprada || 0) > 0);
+      const tienePendientesRestantes = renglonesActualizados.some(item => (item.cantidad_pendiente || 0) > 0);
+      const nuevoStatusTicket = tienePendientesRestantes
+        ? (tieneComprasRestantes ? 'Parcial' : 'EMITIDO')
+        : 'Pagado';
+
       const { error } = await supabase
         .from('tickets_directos')
-        .update({ items: renglonesActualizados, total_usd: totalDinamicoReal * (ticketSeleccionado?.con_iva !== false ? 1.16 : 1.00) })
+        .update({
+          items: renglonesActualizados,
+          total_usd: totalDinamicoReal * (ticketSeleccionado?.con_iva !== false ? 1.16 : 1.00),
+          status: nuevoStatusTicket
+        })
         .eq('id', ticketSeleccionado.id);
       if (error) throw error;
       setRenglones(renglonesActualizados);
-      setTicketSeleccionado(prev => prev ? { ...prev, items: renglonesActualizados } : null);
+      setTicketSeleccionado(prev => prev ? { ...prev, items: renglonesActualizados, status: nuevoStatusTicket } : null);
+      await fetchHistorial();
       toast.success("Entrada eliminada y saldos restaurados.");
     } catch (err) {
       toast.error("Error: " + err.message);
@@ -2200,7 +2214,7 @@ const ModuloTicketsPago = () => {
       const esCreador = ticketSeleccionado?.usuario_id === currentUser?.id;
       const esReenvio = esCreador && (ticketSeleccionado?.status === 'Edición Habilitada' || ticketSeleccionado?.status === 'Rechazado' || ticketSeleccionado?.status === 'Borrador');
       
-      const estatusFinal = esReenvio ? 'Pendiente Aprobación' : (tienePendientes ? (tieneCompras ? 'Parcial' : 'Emitido') : 'Pagado');
+      const estatusFinal = esReenvio ? 'Pendiente Aprobación' : (tienePendientes ? (tieneCompras ? 'Parcial' : 'EMITIDO') : 'Pagado');
 
       const totalDinamicoReal = renglonesListos.reduce((acc, r) => {
         const ejecutadoItem = (r.historial_compras || []).reduce((sum, t) => sum + ((Number(t.cant) || 0) * (Number(t.pu) || 0)), 0);

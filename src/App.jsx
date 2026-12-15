@@ -23,13 +23,27 @@ function DashboardOrMobileQR() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const activo = params.get('activo');
+  const req = params.get('req');
   const vistaPC = params.get('vista') === 'pc';
 
   // Si llega escaneando un QR de equipo IT desde teléfono o app PWA instalada, abrir directo en SITC Móvil
   if (activo && !vistaPC && esEntornoMovilOApp()) {
     return <Navigate to={`/movil?tab=equipos_it&activo=${encodeURIComponent(activo)}`} replace />;
   }
+  // Si llega desde un enlace de aprobación de requisición (Correo / WhatsApp) en teléfono o app PWA
+  if (req && !vistaPC && esEntornoMovilOApp()) {
+    return <Navigate to={`/movil?tab=requisiciones&req=${encodeURIComponent(req)}`} replace />;
+  }
   return <Dashboard />;
+}
+
+function AprobarReqRedirectRoute() {
+  const { correlativo } = useParams();
+  const cod = encodeURIComponent(correlativo || '');
+  if (esEntornoMovilOApp()) {
+    return <Navigate to={`/movil?tab=requisiciones&req=${cod}`} replace />;
+  }
+  return <Navigate to={`/dashboard?tab=requisiciones&req=${cod}`} replace />;
 }
 
 function QRRedirectRoute() {
@@ -150,6 +164,7 @@ function App() {
         {/* Rutas protegidas */}
         <Route path="/dashboard" element={<ProtectedRoute session={session}><DashboardOrMobileQR /></ProtectedRoute>} />
         <Route path="/qr/:codigo" element={<ProtectedRoute session={session}><QRRedirectRoute /></ProtectedRoute>} />
+        <Route path="/aprobar-req/:correlativo" element={<ProtectedRoute session={session}><AprobarReqRedirectRoute /></ProtectedRoute>} />
         <Route path="/movil" element={<ProtectedRoute session={session}><MobileApp /></ProtectedRoute>} />
         <Route path="/m" element={<Navigate to="/movil" replace />} />
         <Route path="/SolicitudFondos" element={<ProtectedRoute session={session}><SolicitudFondos session={session} /></ProtectedRoute>} />

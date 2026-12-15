@@ -6,7 +6,7 @@ import { vibrateHaptic } from './haptics';
 import { Search, Loader2, CheckCircle2, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-export default function MobileRequisiciones({ currentUser, onPendingCountChange }) {
+export default function MobileRequisiciones({ currentUser, onPendingCountChange, reqInicial = '', onReqConsumida }) {
   const [requisiciones, setRequisiciones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingAction, setLoadingAction] = useState(false);
@@ -184,6 +184,27 @@ export default function MobileRequisiciones({ currentUser, onPendingCountChange 
       onPendingCountChange(pendientesCount);
     }
   }, [pendientesCount, onPendingCountChange]);
+
+  // Si llegó por enlace directo (/aprobar-req/RR-...), enfocar automáticamente esa requisición
+  useEffect(() => {
+    if (!reqInicial || loading || requisiciones.length === 0) return;
+    const target = String(reqInicial).trim().toLowerCase();
+    const match = requisiciones.find(
+      (r) =>
+        String(r.correlativo || '').toLowerCase() === target ||
+        String(r.id || '').toLowerCase() === target
+    );
+    setBusqueda(reqInicial);
+    setFiltroGerencia('Todas');
+    setFiltroEstatus('Todos');
+    if (match && requiereMiAprobacion(match)) {
+      setFiltroTab('por_aprobar');
+    } else {
+      setFiltroTab('todas');
+    }
+    toast.success(`Requisición ${reqInicial} localizada`, { id: 'sitc-req-deeplink', duration: 2500 });
+    if (onReqConsumida) onReqConsumida();
+  }, [reqInicial, loading, requisiciones, requiereMiAprobacion, onReqConsumida]);
 
   // Filtrado de la lista
   const requisicionesFiltradas = useMemo(() => {

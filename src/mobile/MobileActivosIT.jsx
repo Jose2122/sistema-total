@@ -63,6 +63,7 @@ const CAT_FILTERS = [
   { id: 'energia_ups', label: 'UPS' },
   { id: 'camaras_cctv', label: 'CCTV' },
   { id: 'accesorios_movilidad', label: 'Accesorios' },
+  { id: 'equipos_inactivos', label: 'Inactivos' },
 ];
 
 function extraerCodigoDeQR(rawText) {
@@ -861,9 +862,24 @@ export default function MobileActivosIT({ currentUser, activoInicial = '', onAct
     const q = busqueda.toLowerCase().trim();
     return todosActivos.filter((a) => {
       if (sedeFiltro !== 'TODAS' && a.sucursal !== sedeFiltro) return false;
-      if (catFiltro !== 'TODOS' && a.tabla !== catFiltro) return false;
+      if (catFiltro !== 'TODOS') {
+        if (catFiltro === 'equipos_inactivos') {
+          const estUpper = String(a.estatus || '').toUpperCase();
+          const esInactivo =
+            a.tabla === 'equipos_inactivos' ||
+            estUpper.includes('INACTIVO') ||
+            estUpper.includes('BAJA') ||
+            estUpper.includes('DESINCORPORADO') ||
+            estUpper.includes('DAÑAD') ||
+            estUpper.includes('TALLER') ||
+            estUpper.includes('FUERA DE SERVICIO');
+          if (!esInactivo) return false;
+        } else if (a.tabla !== catFiltro) {
+          return false;
+        }
+      }
       if (q) {
-        const blob = `${a.codigo} ${a.responsable} ${a.departamento} ${a.marca} ${a.modelo} ${a.serial} ${a.subtitulo} ${a.raw?.hostname || ''}`.toLowerCase();
+        const blob = `${a.codigo} ${a.responsable} ${a.departamento} ${a.marca} ${a.modelo} ${a.serial} ${a.subtitulo} ${a.estatus || ''} ${a.raw?.hostname || ''}`.toLowerCase();
         if (!blob.includes(q)) return false;
       }
       return true;

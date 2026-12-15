@@ -17,6 +17,7 @@ import './Requisiciones.css';
 import { compressImage } from './utils/compressImage';
 import { subirArchivoAVps } from './services/uploadService';
 import { consolidarSoportesRequisicion } from './services/requisicionesService';
+import { notificarAprobadoresExterno, buildWhatsAppAprobacionUrl } from './services/requisicionNotifyService';
 
 const compararNombres = (nombre1, nombre2) => {
   if (!nombre1 || !nombre2) return false;
@@ -121,9 +122,12 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
     }
   };
 
-  const notificarSegunEstado = async (reqId, estado, correlativo, cc, gerenciaDepto, creadorNombre) => {
+  const notificarSegunEstado = async (reqId, estado, correlativo, cc, gerenciaDepto, creadorNombre, opciones = {}) => {
     try {
+      const idsNotificados = [];
+      let etapaTexto = 'Aprobación Pendiente';
       if (estado === 'pendiente_proyecto') {
+        etapaTexto = 'Aprobación de Proyecto';
         // Intentar obtener el creador y su gerente directo asignado
         const { data: reqData } = await supabase
           .from('requisiciones')
@@ -153,6 +157,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
         }
 
         if (gerenteDirectoId) {
+          idsNotificados.push(gerenteDirectoId);
           // Notificar solo al gerente directo
           await enviarNotificacion(
             gerenteDirectoId,
@@ -169,6 +174,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
             .ilike('rol', '%proyecto%');
           if (gerentesProyecto && gerentesProyecto.length > 0) {
             for (const gp of gerentesProyecto) {
+              idsNotificados.push(gp.id);
               await enviarNotificacion(
                 gp.id,
                 `Nueva Requisición ${correlativo} de ${creadorNombre} requiere su aprobación de Proyecto.`,
@@ -179,6 +185,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
           }
         }
       } else if (estado === 'pendiente_area') {
+        etapaTexto = 'Aprobación de Área';
         let targets = [];
         const deptoLower = (gerenciaDepto || '').toLowerCase();
         if (deptoLower.includes('estimac')) {
@@ -221,6 +228,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
 
         const idsUnicos = [...new Set(destinatariosEfectivos)];
         for (const targetId of idsUnicos) {
+          idsNotificados.push(targetId);
           await enviarNotificacion(
             targetId,
             `Nueva Requisición ${correlativo} de ${creadorNombre} requiere su aprobación de Área.`,
@@ -229,6 +237,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
           );
         }
       } else if (estado === 'enviada_general') {
+        etapaTexto = 'Aprobación Final (Gerencia General)';
         let destinatarioGGId = null;
         const deptoLower = (gerenciaDepto || '').toLowerCase();
         if (deptoLower.includes('el tigre') || deptoLower.includes('tigre')) {
@@ -258,6 +267,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
         }
 
         if (destinatarioGGId) {
+          idsNotificados.push(destinatarioGGId);
           await enviarNotificacion(
             destinatarioGGId,
             `Nueva Requisición ${correlativo} de ${creadorNombre} requiere su Aprobación Final.`,
@@ -266,8 +276,25 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
           );
         }
       }
+
+      // Disparo automático de Correo (Resend) + WhatsApp Automático (Opción A si está configurado)
+      if (idsNotificados.length > 0) {
+        return await notificarAprobadoresExterno(idsNotificados, {
+          id: reqId,
+          correlativo,
+          solicitante: creadorNombre,
+          gerencia: gerenciaDepto,
+          centro_costo: cc,
+          etapa: etapaTexto,
+          justificacion: justificacion || '',
+          items: Array.isArray(renglones) ? renglones : [],
+          enviarWhatsApp: opciones.enviarWhatsApp !== false,
+        });
+      }
+      return { correos: [], telefonos: [], primerTelefono: '', aprobadorNombre: '' };
     } catch (err) {
       console.error("Error al enviar notificaciones de estado:", err);
+      return { correos: [], telefonos: [], primerTelefono: '', aprobadorNombre: '' };
     }
   };
 
@@ -291,7 +318,20 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
   };
 
   // --- NUEVOS ESTADOS PARA FILTROS ---
-  const [busqueda, setBusqueda] = useState('');
+  const [busqueda, setBusqueda] = useState(() => {
+    try {
+      const reqParam = new URLSearchParams(window.location.search).get('req');
+      if (reqParam) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('req');
+        window.history.replaceState({}, '', url.toString());
+        return reqParam;
+      }
+    } catch {
+      // ignore
+    }
+    return '';
+  });
   const [filtroDepto, setFiltroDepto] = useState('Todos');
   const [filtroAprobacion, setFiltroAprobacion] = useState('Todos');
   const [filtroCategoria, setFiltroCategoria] = useState('Todos');
@@ -785,6 +825,8 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
   ]);
   const [previewCorrelativo, setPreviewCorrelativo] = useState('');
   const [conIva, setConIva] = useState(true);
+  const [enviarWhatsAppAlCrear, setEnviarWhatsAppAlCrear] = useState(true);
+  const puedeEnviarWhatsApp = currentUser?.capacidades?.puede_enviar_whatsapp === true;
 
   const manejarCambioIdProyecto = (e) => {
     let valor = e.target.value.toUpperCase();
@@ -1155,6 +1197,7 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
     setHasChanges(false);
     setMostrarSoportes(false);
     setConIva(true);
+    setEnviarWhatsAppAlCrear(true);
     setGerenteDirectoCreador(null);
     setGerenteDirectoIdCreador(null);
   };
@@ -2493,14 +2536,29 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
 
       // --- LÓGICA DE NOTIFICACIONES PARA NUEVA REQ ---
       const creador = solicitante || `${currentUser?.nombre || ''} ${currentUser?.apellido || ''}`.trim();
-      await notificarSegunEstado(
+      const debeEnviarWa = puedeEnviarWhatsApp && enviarWhatsAppAlCrear;
+      const resNotif = await notificarSegunEstado(
         nuevaReq.id,
         nuevaReq.estado_aprobacion,
         nuevaReq.correlativo_req,
         nuevaReq.centro_costo,
         nuevaReq.gerencia,
-        creador
+        creador,
+        { enviarWhatsApp: debeEnviarWa }
       );
+
+      if (debeEnviarWa && ['pendiente_proyecto', 'pendiente_area', 'enviada_general'].includes(nuevaReq.estado_aprobacion)) {
+        if (resNotif?.telefonos?.length > 0) {
+          toast.success(
+            `Notificación enviada por WhatsApp${resNotif?.aprobadorNombre ? ` a ${resNotif.aprobadorNombre}` : ''}.`
+          );
+        } else {
+          toast(
+            `Requisición creada. ${resNotif?.aprobadorNombre || 'El aprobador'} no tiene WhatsApp registrado en Gestión de Usuarios.`,
+            { icon: 'ℹ️' }
+          );
+        }
+      }
 
       await cargarHistorialDesdeBD();
       onSuccess?.(nuevaReq.id, idsPartidas, nuevaReq.correlativo_req);
@@ -5157,6 +5215,33 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
                   </div>
 
                   <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                    {!editandoId && puedeEnviarWhatsApp && (
+                      <label
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontSize: '0.75rem',
+                          fontWeight: 'bold',
+                          color: enviarWhatsAppAlCrear ? '#15803d' : '#64748b',
+                          backgroundColor: enviarWhatsAppAlCrear ? '#f0fdf4' : '#f8fafc',
+                          border: `1px solid ${enviarWhatsAppAlCrear ? '#bbf7d0' : '#e2e8f0'}`,
+                          padding: '5px 10px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          userSelect: 'none',
+                        }}
+                        title="Envía una notificación automática por WhatsApp al aprobador al generar la requisición"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={enviarWhatsAppAlCrear}
+                          onChange={(e) => setEnviarWhatsAppAlCrear(e.target.checked)}
+                          style={{ width: '15px', height: '15px', accentColor: '#16a34a', cursor: 'pointer' }}
+                        />
+                        Avisar por WhatsApp
+                      </label>
+                    )}
                     {(!editandoId || modoEdicion) ? (
                       <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem', fontWeight: 'bold', color: '#475569', cursor: 'pointer', userSelect: 'none', marginRight: '6px' }}>
                         <input
@@ -5326,6 +5411,33 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
                           }
                           return null;
                         })()}
+                        {puedeEnviarWhatsApp && ['pendiente_proyecto', 'pendiente_area', 'enviada_general'].includes(reqActual?.estado_aprobacion) && (
+                          <button
+                            type="button"
+                            className="btn-tc"
+                            style={{
+                              backgroundColor: '#16a34a',
+                              color: '#ffffff',
+                              border: 'none',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontWeight: 700,
+                            }}
+                            onClick={() => {
+                              const url = buildWhatsAppAprobacionUrl({
+                                correlativo: reqActual.correlativo || reqActual.correlativo_req || previewCorrelativo || '',
+                                solicitante: reqActual.solicitante || solicitante || '',
+                                gerencia: reqActual.gerencia || departamento || '',
+                                centroCosto: reqActual.centroCosto || reqActual.centro_costo || centroCosto || '',
+                              });
+                              window.open(url, '_blank', 'noopener,noreferrer');
+                            }}
+                            title="Enviar enlace directo de aprobación por WhatsApp"
+                          >
+                            📲 AVISAR POR WHATSAPP
+                          </button>
+                        )}
                       </>
                     ) : (
                       <button className="btn-tc btn-tc-primary" onClick={manejarGenerarOActualizar} disabled={loading}>

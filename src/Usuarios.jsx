@@ -318,6 +318,7 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
     { id: 'puede_aprobar_proyecto', label: 'Aprobación Nivel 0 (Proyecto)', desc: 'Gerente de Proyecto' },
     { id: 'puede_aprobar_area', label: 'Aprobación Nivel 1 (Área)', desc: 'Gerente de Área' },
     { id: 'puede_aprobar_final', label: 'Aprobación Nivel 2 (General)', desc: 'Gerencia General' },
+    { id: 'puede_enviar_whatsapp', label: 'Enviar Notificaciones por WhatsApp', desc: 'Habilita la opción de avisar por WhatsApp al crear requisiciones' },
     { id: 'gestionar_usuarios', label: 'Gestión de Usuarios', desc: 'Crear/Editar personal' },
     { id: 'acceso_compras', label: 'Módulo de Compras', desc: 'Procesamiento de órdenes' },
     { id: 'gestionar_atributos', label: 'Configuración de Atributos', desc: 'Listas maestras' }
@@ -552,7 +553,8 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
         obras_asignadas: datosForm.obras_asignadas || [],
         gerente_directo_id: datosForm.gerente_directo_id || null,
         gerente_directo_nombre: datosForm.gerente_directo_nombre || null,
-        bloque_operativo: datosForm.bloque_operativo || null
+        bloque_operativo: datosForm.bloque_operativo || null,
+        telefono_whatsapp: (datosForm.telefono_whatsapp || '').trim() || null
       };
 
       if (formData.id) {
@@ -579,7 +581,7 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
           if (error) {
               // Manejo de error de columna inexistente (fallback)
               if (error.code === '42703') {
-                  const { gerencia_id: _gerencia_id, gerente_directo_id: _gerente_directo_id, gerente_directo_nombre: _gerente_directo_nombre, en_vacaciones: _en_vacaciones, ...payloadSafe } = payloadPerfil;
+                  const { gerencia_id: _gerencia_id, gerente_directo_id: _gerente_directo_id, gerente_directo_nombre: _gerente_directo_nombre, en_vacaciones: _en_vacaciones, telefono_whatsapp: _telefono_whatsapp, ...payloadSafe } = payloadPerfil;
                   const { error: retryError } = await supabase.from('perfiles').update(payloadSafe).eq('id', formData.id);
                   if (retryError) throw retryError;
               } else throw error;
@@ -1031,7 +1033,47 @@ const Usuarios = ({ currentUser: currentUserProp, onUserUpdate }) => {
                       <input className="input-style" placeholder="Nombre" value={formData.nombre} disabled={!esAdminCompleto} onChange={e => setFormData({...formData, nombre: e.target.value})} />
                       <input className="input-style" placeholder="Apellido" value={formData.apellido} disabled={!esAdminCompleto} onChange={e => setFormData({...formData, apellido: e.target.value})} />
                     </div>
-                    <input className="input-style" style={{ width: '100%', marginBottom: '25px' }} placeholder="Correo Electrónico" value={formData.correo} disabled={!esAdminCompleto} onChange={e => setFormData({...formData, correo: e.target.value})} />
+                    <input className="input-style" style={{ width: '100%', marginBottom: '12px' }} placeholder="Correo Electrónico" value={formData.correo} disabled={!esAdminCompleto} onChange={e => setFormData({...formData, correo: e.target.value})} />
+                    <input className="input-style" style={{ width: '100%', marginBottom: '12px' }} placeholder="Teléfono WhatsApp (ej. 584121234567)" value={formData.telefono_whatsapp || ''} disabled={!esAdminCompleto} onChange={e => setFormData({...formData, telefono_whatsapp: e.target.value})} />
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        padding: '10px 14px',
+                        marginBottom: '22px',
+                        borderRadius: '12px',
+                        border: `1.5px solid ${formData.capacidades?.puede_enviar_whatsapp ? '#22c55e' : '#e2e8f0'}`,
+                        backgroundColor: formData.capacidades?.puede_enviar_whatsapp ? '#f0fdf4' : '#f8fafc',
+                        cursor: esAdminCompleto ? 'pointer' : 'not-allowed',
+                        opacity: esAdminCompleto ? 1 : 0.7,
+                      }}
+                    >
+                      <div>
+                        <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#0f172a', display: 'block' }}>
+                          📲 Permitir enviar avisos por WhatsApp
+                        </span>
+                        <span style={{ fontSize: '0.68rem', color: '#64748b' }}>
+                          Activa el check de notificación por WhatsApp al crear requisiciones
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={formData.capacidades?.puede_enviar_whatsapp === true}
+                        disabled={!esAdminCompleto}
+                        onChange={e =>
+                          setFormData({
+                            ...formData,
+                            capacidades: {
+                              ...(formData.capacidades || {}),
+                              puede_enviar_whatsapp: e.target.checked,
+                            },
+                          })
+                        }
+                        style={{ width: '18px', height: '18px', accentColor: '#16a34a', cursor: esAdminCompleto ? 'pointer' : 'not-allowed' }}
+                      />
+                    </label>
 
                     <label style={{ fontSize: '0.65rem', fontWeight: '800', color: '#64748b', display: 'block', marginBottom: '10px' }}>ESTRUCTURA Y CARGO</label>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>

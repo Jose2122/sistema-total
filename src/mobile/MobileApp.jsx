@@ -16,6 +16,7 @@ export default function MobileApp() {
   const [loadingUser, setLoadingUser] = useState(true);
   const [activeTab, setActiveTab] = useState('requisiciones'); // 'requisiciones' | 'ordenes' | 'tickets' | 'equipos_it' | 'perfil'
   const [activoQR, setActivoQR] = useState('');
+  const [reqDeepLink, setReqDeepLink] = useState('');
   const [pendingReqCount, setPendingReqCount] = useState(0);
   const [pendingOdcCount, setPendingOdcCount] = useState(0);
   const [pendingTicketCount, setPendingTicketCount] = useState(0);
@@ -177,12 +178,20 @@ export default function MobileApp() {
     deptoLower.includes('optimización')
   );
 
-  // Detectar deep-link QR (?activo=TC-LAP-001 o ?tab=equipos_it)
+  // Detectar deep-link QR (?activo=TC-LAP-001) o aprobación de requisición (?req=RR-MTTO-26-1168)
   useEffect(() => {
     if (loadingUser || !currentUser) return;
     const params = new URLSearchParams(location.search);
     const activoParam = params.get('activo');
+    const reqParam = params.get('req');
     const tabParam = params.get('tab');
+
+    if (reqParam) {
+      setActiveTab('requisiciones');
+      setReqDeepLink(reqParam);
+      navigate('/movil', { replace: true });
+      return;
+    }
 
     if (activoParam || tabParam === 'equipos_it') {
       if (tieneModuloIT) {
@@ -200,6 +209,10 @@ export default function MobileApp() {
 
   const handleActivoQRConsumido = useCallback(() => {
     setActivoQR('');
+  }, []);
+
+  const handleReqConsumida = useCallback(() => {
+    setReqDeepLink('');
   }, []);
 
   if (loadingUser) {
@@ -300,6 +313,8 @@ export default function MobileApp() {
           <MobileRequisiciones
             currentUser={currentUser}
             onPendingCountChange={setPendingReqCount}
+            reqInicial={reqDeepLink}
+            onReqConsumida={handleReqConsumida}
           />
         )}
 
