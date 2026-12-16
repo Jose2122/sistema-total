@@ -25,6 +25,31 @@ import { resolverCategoriaGasto } from './utils/helpers';
 import './Reportes.css';
 import './ReportesMaestro.css';
 
+const normalizarFechaISO = (val) => {
+  if (!val) return '';
+  const s = String(val).trim();
+  if (!s || s === 'Pendiente' || s === 'N/A' || s === '—') return '';
+  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+  }
+  const dmyMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+  }
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().split('T')[0];
+  }
+  return '';
+};
+
+const timestampFechaAsc = (val) => {
+  const iso = normalizarFechaISO(val);
+  if (!iso) return Number.MAX_SAFE_INTEGER;
+  return new Date(`${iso}T12:00:00`).getTime();
+};
+
 const Reportes = () => {
   const [loading, setLoading] = useState(false);
   const [dataRaw, setDataRaw] = useState([]);
@@ -79,18 +104,36 @@ const Reportes = () => {
     return Array.from(cats).sort();
   }, [dataRaw]);
 
-  // --- CARGA DE DATOS ---
+  // --- CARGA DE DATOS (paginada para no recortar fechas anteriores por límite de 500 filas) ---
   const cargarDatos = useCallback(async () => {
     setLoading(true);
     try {
-      const [resReq, resCC, resGer] = await Promise.all([
-        supabase
-          .from('requisiciones')
-          .select('*')
-          .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
-          .eq('estado_aprobacion', 'aprobado_final')
-          .order('fecha_emision', { ascending: false })
-          .limit(500),
+      const PAGE_SIZE = 500;
+      const MAX_PAGES = 10; // Hasta 5,000 requisiciones aprobadas
+
+      const fetchTodasRequisiciones = async () => {
+        const todas = [];
+        for (let page = 0; page < MAX_PAGES; page++) {
+          const from = page * PAGE_SIZE;
+          const to = from + PAGE_SIZE - 1;
+          const { data, error } = await supabase
+            .from('requisiciones')
+            .select('*')
+            .neq('correlativo_req', 'SYS-PROVEEDORES-CENTRAL')
+            .eq('estado_aprobacion', 'aprobado_final')
+            .order('fecha_emision', { ascending: false })
+            .range(from, to);
+          if (error) throw error;
+          if (data && data.length > 0) {
+            todas.push(...data);
+          }
+          if (!data || data.length < PAGE_SIZE) break;
+        }
+        return todas;
+      };
+
+      const [todasReqs, resCC, resGer] = await Promise.all([
+        fetchTodasRequisiciones(),
         supabase
           .from('maestros_centros_costo')
           .select('id, nombre')
@@ -102,12 +145,11 @@ const Reportes = () => {
           .order('nombre')
       ]);
 
-      if (resReq.error) throw resReq.error;
       if (resCC.data) setListaCentrosCostos(resCC.data);
       if (resGer.data) setListaGerencias(resGer.data.map(g => g.nombre));
 
       const combined = [
-        ...(resReq.data || []).map(r => ({ ...r, _tipoDoc: 'requisicion' }))
+        ...(todasReqs || []).map(r => ({ ...r, _tipoDoc: 'requisicion' }))
       ];
 
       setDataRaw(combined);
@@ -211,10 +253,14 @@ const Reportes = () => {
           const cantOriginal = Number(item.cantidad_pedida || item.cant || 0);
           const totalEstimadoPuro = cantOriginal * puEstimado;
 
+          const fechaSolicitudIso = normalizarFechaISO(doc.fecha_emision);
+          const ultimaCompraFechaIso = compras.length > 0 ? normalizarFechaISO(compras[compras.length - 1]?.fecha) : '';
+          const fechaPagoIso = ultimaCompraFechaIso || (doc.status_compra === 'Completado' ? fechaSolicitudIso : '');
+
           allRows.push({
             idReq: doc.correlativo_req || `REQ-${String(doc.id).padStart(3, '0')}`,
-            fechaSolicitud: doc.fecha_emision ? doc.fecha_emision.split('T')[0] : 'N/A',
-            fechaPago: compras.length > 0 ? compras[compras.length - 1].fecha.split('T')[0] : (doc.status_compra === 'Completado' ? (doc.fecha_emision ? doc.fecha_emision.split('T')[0] : 'N/A') : 'Pendiente'),
+            fechaSolicitud: fechaSolicitudIso || 'N/A',
+            fechaPago: fechaPagoIso || (doc.status_compra === 'Completado' ? 'N/A' : 'Pendiente'),
             descripcion: item.descripcion,
             centroCosto: doc.centro_costo,
             gerencia: doc.gerencia || 'No asignada',
@@ -288,8 +334,20 @@ const Reportes = () => {
       const matchStatus = filtroStatus === 'Todos' || r.statusCompra === filtroStatus;
 
       let matchFecha = true;
-      if (fechaDesde && r.fechaPago < fechaDesde) matchFecha = false;
-      if (fechaHasta && r.fechaPago > fechaHasta) matchFecha = false;
+      if (fechaDesde || fechaHasta) {
+        const fechaBaseIso = normalizarFechaISO(r.fechaPago);
+        const cumpleBase = Boolean(fechaBaseIso) &&
+          (!fechaDesde || fechaBaseIso >= fechaDesde) &&
+          (!fechaHasta || fechaBaseIso <= fechaHasta);
+        const cumpleAlgunaCompra = (r.historial_compras || []).some(h => {
+          if (h.tipo === 'JUSTIFICACION' || h.tipo === 'ANULACION' || h.tipo === 'DIRECTRIZ') return false;
+          const fIso = normalizarFechaISO(h.fecha);
+          return Boolean(fIso) &&
+            (!fechaDesde || fIso >= fechaDesde) &&
+            (!fechaHasta || fIso <= fechaHasta);
+        });
+        matchFecha = cumpleBase || cumpleAlgunaCompra;
+      }
 
       const matchAlmacen = filtroAlmacen === 'Todos' || (filtroAlmacen === 'Si' ? r.almacen : !r.almacen);
       return matchBusqueda && matchCC && matchGerencia && matchCat && matchPrio && matchFecha && matchJustif && matchStatus && matchAlmacen;
@@ -553,8 +611,15 @@ const Reportes = () => {
     headerRow.alignment = { horizontal: 'center', vertical: 'middle' };
     worksheet.getRow(2).height = 25;
 
-    // Datos
-    rows.forEach(r => {
+    // Datos ordenados por fecha de menor a mayor (1 -> 30)
+    const rowsOrdenados = [...rows].sort((a, b) => {
+      const fa = timestampFechaAsc(a.fechaPago !== 'Pendiente' && a.fechaPago !== 'N/A' ? a.fechaPago : a.fechaSolicitud);
+      const fb = timestampFechaAsc(b.fechaPago !== 'Pendiente' && b.fechaPago !== 'N/A' ? b.fechaPago : b.fechaSolicitud);
+      if (fa !== fb) return fa - fb;
+      return String(a.idReq || '').localeCompare(String(b.idReq || ''));
+    });
+
+    rowsOrdenados.forEach(r => {
       const cantPedida = Number(r.cantPedida) || 0;
       const cantComprada = Number(r.cantComprada) || 0;
       let statusText = 'Pendiente';
@@ -662,7 +727,14 @@ const Reportes = () => {
   };
 
   const exportPendingToExcel = async () => {
-    const faltantes = rows.filter(r => r.cantComprada < r.cantPedida);
+    const faltantes = rows
+      .filter(r => r.cantComprada < r.cantPedida)
+      .sort((a, b) => {
+        const fa = timestampFechaAsc(a.fechaSolicitud);
+        const fb = timestampFechaAsc(b.fechaSolicitud);
+        if (fa !== fb) return fa - fb;
+        return String(a.idReq || '').localeCompare(String(b.idReq || ''));
+      });
     if (faltantes.length === 0) {
       toast.error("No hay compras faltantes (pendientes/parciales) en la selección actual.");
       return;
@@ -836,107 +908,112 @@ const Reportes = () => {
     worksheet.getRow(2).height = 25;
 
     let totalGastoFacturas = 0;
+    const entradasFactura = [];
 
     rows.forEach(r => {
       if (r.tipoDoc === 'REQUISICIÓN') {
         const trans = (r.historial_compras || []).filter(h => h.tipo !== 'JUSTIFICACION' && h.tipo !== 'ANULACION' && h.tipo !== 'DIRECTRIZ');
         trans.forEach(h => {
+          const fechaIso = normalizarFechaISO(h.fecha);
+          if (fechaDesde && fechaIso && fechaIso < fechaDesde) return;
+          if (fechaHasta && fechaIso && fechaIso > fechaHasta) return;
           const cant = Number(h.cant) || 0;
           const pu = Number(h.pu) || 0;
           const totalRow = cant * pu;
-          totalGastoFacturas += totalRow;
-
-          const row = worksheet.addRow([
-            r.idReq,
-            h.doc_numero || 'S/N',
-            h.proveedor_nombre || 'Desconocido',
-            r.descripcion,
+          entradasFactura.push({
+            idReq: r.idReq,
+            docNumero: h.doc_numero || 'S/N',
+            proveedor: h.proveedor_nombre || 'Desconocido',
+            descripcion: r.descripcion,
             cant,
             pu,
             totalRow,
-            h.fecha ? new Date(h.fecha.split('T')[0] + 'T12:00:00') : '—',
-            r.solicitante,
-            r.categoria,
-            r.gerencia,
-            r.centroCosto,
-            h.metodo_pago || '—',
-            h.enviado_almacen || h.estatus_almacen === 'Ubicado' ? 'SÍ' : 'NO'
-          ]);
-
-          if (h.fecha) {
-            row.getCell(8).numFmt = 'dd/mm/yyyy';
-          }
-          row.getCell(1).numFmt = '@';
-          row.getCell(2).numFmt = '@';
-          row.getCell(6).numFmt = '"$"#,##0.00';
-          row.getCell(7).numFmt = '"$"#,##0.00;[Red]"$"#,##0.00';
-
-          row.getCell(1).alignment = { horizontal: 'center' };
-          row.getCell(2).alignment = { horizontal: 'center' };
-          row.getCell(5).alignment = { horizontal: 'right' };
-          row.getCell(6).alignment = { horizontal: 'right' };
-          row.getCell(7).alignment = { horizontal: 'right' };
-          row.getCell(8).alignment = { horizontal: 'center' };
-          row.getCell(13).alignment = { horizontal: 'center' };
-          row.getCell(14).alignment = { horizontal: 'center' };
-
-          row.eachCell(cell => {
-            cell.border = {
-              top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-              left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-              bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-              right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
-            };
+            fechaIso,
+            fechaTextoFallback: '—',
+            solicitante: r.solicitante,
+            categoria: r.categoria,
+            gerencia: r.gerencia,
+            centroCosto: r.centroCosto,
+            metodoPago: h.metodo_pago || '—',
+            almacen: h.enviado_almacen || h.estatus_almacen === 'Ubicado' ? 'SÍ' : 'NO'
           });
         });
       } else {
-        // Tickets Directos
-        const totalRow = r.total;
-        totalGastoFacturas += totalRow;
-
-        const row = worksheet.addRow([
-          r.idReq,
-          r.nroFactura,
-          r.rawItem?.proveedor || 'N/A',
-          r.descripcion,
-          r.cantPedida,
-          r.puReal,
-          totalRow,
-          r.fechaPago !== 'Pendiente' && r.fechaPago !== 'N/A' ? new Date(r.fechaPago + 'T12:00:00') : r.fechaPago,
-          r.solicitante,
-          r.categoria,
-          r.gerencia,
-          r.centroCosto,
-          r.metodoPago,
-          r.almacen ? 'SÍ' : 'NO'
-        ]);
-
-        if (r.fechaPago !== 'Pendiente' && r.fechaPago !== 'N/A') {
-          row.getCell(8).numFmt = 'dd/mm/yyyy';
-        }
-        row.getCell(1).numFmt = '@';
-        row.getCell(2).numFmt = '@';
-        row.getCell(6).numFmt = '"$"#,##0.00';
-        row.getCell(7).numFmt = '"$"#,##0.00;[Red]"$"#,##0.00';
-
-        row.getCell(1).alignment = { horizontal: 'center' };
-        row.getCell(2).alignment = { horizontal: 'center' };
-        row.getCell(5).alignment = { horizontal: 'right' };
-        row.getCell(6).alignment = { horizontal: 'right' };
-        row.getCell(7).alignment = { horizontal: 'right' };
-        row.getCell(8).alignment = { horizontal: 'center' };
-        row.getCell(13).alignment = { horizontal: 'center' };
-        row.getCell(14).alignment = { horizontal: 'center' };
-
-        row.eachCell(cell => {
-          cell.border = {
-            top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-            left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-            bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-            right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
-          };
+        const fechaIso = normalizarFechaISO(r.fechaPago);
+        if (fechaDesde && fechaIso && fechaIso < fechaDesde) return;
+        if (fechaHasta && fechaIso && fechaIso > fechaHasta) return;
+        entradasFactura.push({
+          idReq: r.idReq,
+          docNumero: r.nroFactura,
+          proveedor: r.rawItem?.proveedor || 'N/A',
+          descripcion: r.descripcion,
+          cant: r.cantPedida,
+          pu: r.puReal,
+          totalRow: r.total,
+          fechaIso,
+          fechaTextoFallback: r.fechaPago,
+          solicitante: r.solicitante,
+          categoria: r.categoria,
+          gerencia: r.gerencia,
+          centroCosto: r.centroCosto,
+          metodoPago: r.metodoPago,
+          almacen: r.almacen ? 'SÍ' : 'NO'
         });
       }
+    });
+
+    // Ordenar cronológicamente de menor a mayor (día 1 -> 30)
+    entradasFactura.sort((a, b) => {
+      const fa = timestampFechaAsc(a.fechaIso);
+      const fb = timestampFechaAsc(b.fechaIso);
+      if (fa !== fb) return fa - fb;
+      return String(a.idReq || '').localeCompare(String(b.idReq || ''));
+    });
+
+    entradasFactura.forEach(item => {
+      totalGastoFacturas += item.totalRow;
+      const row = worksheet.addRow([
+        item.idReq,
+        item.docNumero,
+        item.proveedor,
+        item.descripcion,
+        item.cant,
+        item.pu,
+        item.totalRow,
+        item.fechaIso ? new Date(`${item.fechaIso}T12:00:00`) : item.fechaTextoFallback,
+        item.solicitante,
+        item.categoria,
+        item.gerencia,
+        item.centroCosto,
+        item.metodoPago,
+        item.almacen
+      ]);
+
+      if (item.fechaIso) {
+        row.getCell(8).numFmt = 'dd/mm/yyyy';
+      }
+      row.getCell(1).numFmt = '@';
+      row.getCell(2).numFmt = '@';
+      row.getCell(6).numFmt = '"$"#,##0.00';
+      row.getCell(7).numFmt = '"$"#,##0.00;[Red]"$"#,##0.00';
+
+      row.getCell(1).alignment = { horizontal: 'center' };
+      row.getCell(2).alignment = { horizontal: 'center' };
+      row.getCell(5).alignment = { horizontal: 'right' };
+      row.getCell(6).alignment = { horizontal: 'right' };
+      row.getCell(7).alignment = { horizontal: 'right' };
+      row.getCell(8).alignment = { horizontal: 'center' };
+      row.getCell(13).alignment = { horizontal: 'center' };
+      row.getCell(14).alignment = { horizontal: 'center' };
+
+      row.eachCell(cell => {
+        cell.border = {
+          top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+        };
+      });
     });
 
     worksheet.columns = [
@@ -985,7 +1062,14 @@ const Reportes = () => {
 
 
   const exportCompletedToExcel = async () => {
-    const completadas = rows.filter(r => r.cantComprada >= r.cantPedida && r.cantPedida > 0);
+    const completadas = rows
+      .filter(r => r.cantComprada >= r.cantPedida && r.cantPedida > 0)
+      .sort((a, b) => {
+        const fa = timestampFechaAsc(a.fechaPago !== 'Pendiente' && a.fechaPago !== 'N/A' ? a.fechaPago : a.fechaSolicitud);
+        const fb = timestampFechaAsc(b.fechaPago !== 'Pendiente' && b.fechaPago !== 'N/A' ? b.fechaPago : b.fechaSolicitud);
+        if (fa !== fb) return fa - fb;
+        return String(a.idReq || '').localeCompare(String(b.idReq || ''));
+      });
     if (completadas.length === 0) {
       toast.error("No hay ítems completados en la selección actual.");
       return;
@@ -1175,7 +1259,14 @@ const Reportes = () => {
 
     let totalGastoSLA = 0;
 
-    slaRows.forEach(r => {
+    const slaOrdenados = [...slaRows].sort((a, b) => {
+      const fa = timestampFechaAsc(a.fecha);
+      const fb = timestampFechaAsc(b.fecha);
+      if (fa !== fb) return fa - fb;
+      return String(a.correlativo || '').localeCompare(String(b.correlativo || ''));
+    });
+
+    slaOrdenados.forEach(r => {
       totalGastoSLA += Number(r.total) || 0;
 
       const row = worksheet.addRow([
