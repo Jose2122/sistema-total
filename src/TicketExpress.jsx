@@ -275,43 +275,50 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
 
   const [idControlAutomatico, setIdControlAutomatico] = useState('TP-GER-26-0000');
 
+  const calcularSiguienteCodigoTicket = useCallback(async (deptoValor, solicitudRefValor) => {
+    const sigla = obtenerSiglas(deptoValor);
+    const aa = new Date().getFullYear().toString().slice(-2);
+
+    // 1. Verificar si viene de una Requisición (RR)
+    if (solicitudRefValor && solicitudRefValor.startsWith('RR-')) {
+      const partesRR = solicitudRefValor.split('-');
+      if (partesRR.length >= 4) {
+        const numRR = partesRR[partesRR.length - 1];
+        return `TP-${sigla}-${aa}-${numRR}`;
+      }
+    }
+
+    // 2. Si es directo, calcular el máximo numérico real (evita error de orden alfabético 999 vs 1000)
+    const { data } = await supabase
+      .from('tickets_directos')
+      .select('codigo_control')
+      .like('codigo_control', `TP-${sigla}-${aa}-%`)
+      .limit(2000);
+
+    let max = 0;
+    (data || []).forEach((row) => {
+      const partes = String(row.codigo_control || '').split('-');
+      if (partes.length >= 4) {
+        const num = parseInt(partes[partes.length - 1], 10);
+        if (!isNaN(num) && num > max) max = num;
+      }
+    });
+
+    const correlativo = String(max + 1).padStart(3, '0');
+    return `TP-${sigla}-${aa}-${correlativo}`;
+  }, []);
+
   useEffect(() => {
     const generarID = async () => {
       if (isEditing) return;
-      const sigla = obtenerSiglas(currentUser?.departamento || form.departamento);
-      const aa = new Date().getFullYear().toString().slice(-2);
-
-      // 1. Verificar si viene de una Requisición (RR)
-      if (form.solicitud_ref && form.solicitud_ref.startsWith('RR-')) {
-        const partesRR = form.solicitud_ref.split('-');
-        if (partesRR.length >= 4) {
-          const numRR = partesRR[partesRR.length - 1];
-          setIdControlAutomatico(`TP-${sigla}-${aa}-${numRR}`);
-          return;
-        }
-      }
-
-      // 2. Si es directo, buscar el último correlativo TP del año actual
-      const { data } = await supabase
-        .from('tickets_directos')
-        .select('codigo_control')
-        .like('codigo_control', `TP-${sigla}-${aa}-%`)
-        .order('codigo_control', { ascending: false })
-        .limit(1);
-
-      let max = 0;
-      if (data && data.length > 0) {
-        const partes = data[0].codigo_control.split('-');
-        if (partes.length >= 4) {
-          const num = parseInt(partes[partes.length - 1], 10);
-          if (!isNaN(num)) max = num;
-        }
-      }
-      let correlativo = String(max + 1).padStart(3, '0');
-      setIdControlAutomatico(`TP-${sigla}-${aa}-${correlativo}`);
+      const nextCode = await calcularSiguienteCodigoTicket(
+        currentUser?.departamento || form.departamento,
+        form.solicitud_ref
+      );
+      setIdControlAutomatico(nextCode);
     };
     generarID();
-  }, [form.departamento, form.solicitud_ref, currentUser, isEditing]);
+  }, [form.departamento, form.solicitud_ref, currentUser, isEditing, calcularSiguienteCodigoTicket]);
 
   useEffect(() => {
     if (isOpen) setShowModal(true);
@@ -536,10 +543,23 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
         if (currentUser.esAdminGlobal || currentUser.rol === 'Gerente General') {
           // Admin global sin "Ver Todos" o Gerente General: ven todo de todas formas
           // No aplicamos filtro
-        } else if (currentUser.rol === 'Gerente' || currentUser.rol === 'Coordinador' || currentUser.rol === 'Administrador') {
-          query = query.eq('departamento', currentUser.departamento);
-        } else if (currentUser.rol === 'Analista') {
-          query = query.eq('departamento', currentUser.departamento);
+        } else if (
+          currentUser.rol === 'Gerente' ||
+          currentUser.rol === 'Coordinador' ||
+          currentUser.rol === 'Administrador' ||
+          currentUser.rol === 'Analista' ||
+          (currentUser.rol || '').toLowerCase().includes('gerente') ||
+          (currentUser.rol || '').toLowerCase().includes('analista') ||
+          (currentUser.rol || '').toLowerCase().includes('coordinador')
+        ) {
+          const depto = String(currentUser.departamento || '').trim();
+          const deptoUp = depto.toUpperCase();
+          const filtros = [`usuario_id.eq.${currentUser.id}`];
+          if (depto) filtros.push(`departamento.ilike.%${depto}%`);
+          if (deptoUp.includes('RECURSOS HUMANOS') || deptoUp.includes('RRHH') || deptoUp.includes('RRLL')) {
+            filtros.push('departamento.ilike.%recursos humanos%', 'departamento.ilike.%rrhh%', 'departamento.ilike.%rrll%');
+          }
+          query = query.or(filtros.join(','));
         } else {
           query = query.eq('usuario_id', currentUser.id);
         }
@@ -915,12 +935,18 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
         finalFechaAprobacion = new Date().toISOString();
       }
 
-      const payload = {
+      // Recalcular correlativo fresco al momento exacto de emitir (evita duplicados cuando se emiten varios seguidos o en paralelo)
+      let codigoFresco = await calcularSiguienteCodigoTicket(
+        form.departamento || userDept,
+        form.solicitud_ref
+      );
+
+      const basePayload = {
         usuario_id: userId,
         gerente_nombre: form.solicitante || userNombre,
         departamento: form.departamento || userDept,
         fecha_emision: form.fecha,
-        codigo_control: idControlAutomatico,
+        codigo_control: codigoFresco,
         total_usd: totalGeneral,
         items: form.partidas.map((p, idx) => ({
           ...p,
@@ -947,13 +973,60 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
         f_aprobacion_general: fGeneral
       };
 
-      console.log("[TicketExpress] Payload de inserción:", payload);
+      let payload = { ...basePayload };
+      let newTicket = null;
+      let lastInsertError = null;
 
-      const { data: newTicket, error } = await supabase.from('tickets_directos').insert([payload]).select().maybeSingle();
-      if (error) throw error;
+      // Reintentar hasta 3 veces si hay colisión de correlativo (23505)
+      for (let intento = 0; intento < 3; intento++) {
+        console.log(`[TicketExpress] Payload de inserción (intento ${intento + 1}):`, payload);
+        const { data: insertedRow, error: insErr } = await supabase
+          .from('tickets_directos')
+          .insert([payload])
+          .select('*')
+          .maybeSingle();
 
-      const ticketId = newTicket?.id || null;
-      const ticketCodigo = newTicket?.codigo_control || idControlAutomatico;
+        if (!insErr) {
+          newTicket = insertedRow;
+          lastInsertError = null;
+          break;
+        }
+
+        lastInsertError = insErr;
+        if (insErr.code === '23505' || String(insErr.message || '').toLowerCase().includes('duplicate')) {
+          const partes = String(payload.codigo_control || '').split('-');
+          const numActual = parseInt(partes[partes.length - 1], 10);
+          if (!isNaN(numActual) && partes.length >= 4) {
+            partes[partes.length - 1] = String(numActual + 1).padStart(3, '0');
+            codigoFresco = partes.join('-');
+            payload = { ...payload, codigo_control: codigoFresco };
+            continue;
+          }
+        }
+        break;
+      }
+
+      if (lastInsertError) throw lastInsertError;
+
+      // Fallback si el insert funcionó pero RLS no devolvió el registro en .select()
+      if (!newTicket?.id && codigoFresco) {
+        const { data: buscado } = await supabase
+          .from('tickets_directos')
+          .select('id, codigo_control')
+          .eq('codigo_control', codigoFresco)
+          .order('fecha_emision', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (buscado?.id) newTicket = buscado;
+      }
+
+      if (!newTicket?.id) {
+        throw new Error('El ticket no pudo confirmarse en la base de datos. Verifica tu conexión o permisos e intenta nuevamente.');
+      }
+
+      const ticketId = newTicket.id;
+      const ticketCodigo = newTicket.codigo_control || codigoFresco;
+      setIdControlAutomatico(ticketCodigo);
 
       // NOTIFICAR AL DESTINATARIO ADECUADO
       try {
@@ -1010,7 +1083,12 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
           .in('id', idsRelacionados);
       }
 
-      toast.success("Ticket EMITIDO Y FINALIZADO con éxito.");
+      toast.success(
+        initialStatus === 'EMITIDO'
+          ? `Ticket ${ticketCodigo} EMITIDO Y FINALIZADO con éxito.`
+          : `Ticket ${ticketCodigo} registrado y enviado a aprobación de Gerencia.`
+      );
+      datosCargadosRef.current = false;
       setShowModal(false);
       if (onSuccess) onSuccess(ticketId, idsRelacionados, ticketCodigo);
       cargarHistorial();
@@ -1045,6 +1123,30 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
   const actualizarTicket = async () => {
     setLoading(true);
     try {
+      // Proteger contra sobreescritura de estado por vista desactualizada:
+      // si un gerente ya aprobó el ticket en BD mientras otro usuario lo tenía abierto,
+      // nunca revertirlo a "Pendiente Aprobación".
+      let statusSeguro = form.status;
+      try {
+        const { data: estadoActualBD } = await supabase
+          .from('tickets_directos')
+          .select('status, aprobado_gerente_area')
+          .eq('id', form.id)
+          .maybeSingle();
+
+        const dbStatusUpper = String(estadoActualBD?.status || '').toUpperCase().trim();
+        const formStatusLower = String(form.status || '').toLowerCase().trim();
+        const yaAprobadoEnBD =
+          estadoActualBD?.aprobado_gerente_area === true ||
+          ['EMITIDO', 'PARCIAL', 'PAGADO', 'COMPLETADO'].includes(dbStatusUpper);
+
+        if (yaAprobadoEnBD && (formStatusLower.includes('pendiente') || formStatusLower.includes('por aprobar') || !formStatusLower)) {
+          statusSeguro = estadoActualBD.status || 'EMITIDO';
+        }
+      } catch (eCheck) {
+        console.warn('[TicketExpress] No se pudo verificar estado previo en BD:', eCheck);
+      }
+
       const { error } = await supabase
         .from('tickets_directos')
         .update({
@@ -1055,7 +1157,7 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
           })),
           total_usd: totalGeneral,
           factura_url: form.facturas_url || [],
-          status: form.status,
+          status: statusSeguro,
           clasificacion_admin: form.clasificacion_admin,
           justificacion: form.justificacion || form.justificacion_detallada || null,
           con_iva: form.con_iva !== false,
@@ -1443,6 +1545,7 @@ const TicketExpress = ({ isOpen = false, onClose = null, datosPredefinidos = nul
         }
       }
 
+      setForm(prev => ({ ...prev, status: 'EMITIDO' }));
       toast.success("Ticket aprobado exitosamente.");
       if (typeof onSuccess === 'function') {
         onSuccess();

@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
+// Correos de requisiciones desactivados por defecto para no saturar bandejas (activar solo si ENVIAR_CORREOS_REQ='true')
+const ENVIAR_CORREOS_REQ = Deno.env.get('ENVIAR_CORREOS_REQ') === 'true';
 // Opción A — WhatsApp Automático (soporta Meta WhatsApp Cloud API o Evolution API)
 const WHATSAPP_TOKEN = Deno.env.get('WHATSAPP_TOKEN');
 const WHATSAPP_PHONE_ID = Deno.env.get('WHATSAPP_PHONE_ID');
@@ -144,17 +146,20 @@ serve(async (req) => {
     // Asunto adaptado: Pendiente por Aprobación
     const subject = `📝 [Pendiente por Aprobación] ${correlativoVal ? `${correlativoVal} — ` : ''}Requisición de ${datos.solicitante} | C. Costo: ${datos.centro_costo || 'N/A'}`;
 
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${RESEND_API_KEY}`,
-      },
-      body: JSON.stringify({
-        from: 'SITC Total Clean <notificaciones@totalclean.com.ve>',
-        to: destinatarios,
-        subject: subject,
-        html: `
+    // Envío de correos desactivado por defecto (solo se envía si ENVIAR_CORREOS_REQ='true' y body.send_email !== false)
+    let emailResult: any = { skipped: true, reason: 'Envío de correos de requisición desactivado' };
+    if (ENVIAR_CORREOS_REQ && body.send_email !== false && RESEND_API_KEY) {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${RESEND_API_KEY}`,
+        },
+        body: JSON.stringify({
+          from: 'SITC Total Clean <notificaciones@totalclean.com.ve>',
+          to: destinatarios,
+          subject: subject,
+          html: `
           <!DOCTYPE html>
           <html>
           <head>
@@ -230,10 +235,10 @@ serve(async (req) => {
           </body>
           </html>
         `,
-      }),
-    });
-
-    const emailResult = await res.json();
+        }),
+      });
+      emailResult = await res.json();
+    }
 
     // Opción A: Envío automático de WhatsApp si hay teléfonos y proveedor configurado
     const rawWa = body.whatsapp_to || datos.whatsapp_to || [];

@@ -208,6 +208,7 @@ export async function fetchDirectorioPersonalIT() {
     return {
       id: p.id,
       nombre: nombreCompleto,
+      rol: p.rol || '',
       departamento: (p.departamento || gerencia || 'SIN ASIGNAR').toUpperCase(),
       gerencia: String(gerencia || 'SIN ASIGNAR').toUpperCase(),
     };
@@ -1481,6 +1482,106 @@ export async function setITSubmoduloEstado(submoduloId, estado, updatedBy = 'ADM
     window.dispatchEvent(new CustomEvent('sitc-it-submodulos-updated', { detail: nextLocal }));
   }
   return { source, estados: nextLocal };
+}
+
+const IT_BITACORA_DIARIA_LOCAL_KEY = 'sitc_it_bitacora_diaria_v1';
+
+function leerBitacoraDiariaLocal() {
+  try {
+    const raw = localStorage.getItem(IT_BITACORA_DIARIA_LOCAL_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function guardarBitacoraDiariaLocal(lista) {
+  try {
+    localStorage.setItem(IT_BITACORA_DIARIA_LOCAL_KEY, JSON.stringify(lista));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function fetchBitacoraDiariaIT() {
+  try {
+    const { data, error } = await supabase
+      .from('it_bitacora_diaria')
+      .select('*')
+      .order('fecha', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(300);
+    if (error) {
+      if (esTablaInexistente(error)) {
+        return { source: 'local', rows: leerBitacoraDiariaLocal() };
+      }
+      throw error;
+    }
+    return { source: 'supabase', rows: data || [] };
+  } catch {
+    return { source: 'local', rows: leerBitacoraDiariaLocal() };
+  }
+}
+
+export async function createBitacoraDiariaIT(entry) {
+  const payload = {
+    fecha: entry.fecha || getHoyISO(),
+    analista: entry.analista || 'SOPORTE IT',
+    persona_atendida: entry.persona_atendida || 'GENERAL',
+    departamento: entry.departamento || 'SIN ASIGNAR',
+    sucursal: entry.sucursal || 'MCBO',
+    id_activo: entry.id_activo || null,
+    categoria: entry.categoria || 'Soporte Técnico',
+    texto_original: entry.texto_original || '',
+    actividad_formateada: entry.actividad_formateada || '',
+    correcciones_aplicadas: Number(entry.correcciones_aplicadas) || 0,
+  };
+
+  try {
+    const { data, error } = await supabase
+      .from('it_bitacora_diaria')
+      .insert([payload])
+      .select('*')
+      .single();
+    if (error) {
+      if (esTablaInexistente(error)) {
+        const localRow = {
+          ...payload,
+          id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          created_at: new Date().toISOString(),
+        };
+        const updated = [localRow, ...leerBitacoraDiariaLocal()];
+        guardarBitacoraDiariaLocal(updated);
+        return { source: 'local', row: localRow };
+      }
+      throw error;
+    }
+    return { source: 'supabase', row: data };
+  } catch (err) {
+    if (esTablaInexistente(err)) {
+      const localRow = {
+        ...payload,
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        created_at: new Date().toISOString(),
+      };
+      const updated = [localRow, ...leerBitacoraDiariaLocal()];
+      guardarBitacoraDiariaLocal(updated);
+      return { source: 'local', row: localRow };
+    }
+    throw err;
+  }
+}
+
+export async function deleteBitacoraDiariaIT(id) {
+  if (String(id || '').startsWith('local-')) {
+    const updated = leerBitacoraDiariaLocal().filter((r) => r.id !== id);
+    guardarBitacoraDiariaLocal(updated);
+    return { source: 'local' };
+  }
+  const { error } = await supabase.from('it_bitacora_diaria').delete().eq('id', id);
+  if (error) throw error;
+  return { source: 'supabase' };
 }
 
 export { TABLAS_IT };

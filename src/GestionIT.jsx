@@ -7,6 +7,7 @@ import {
   Laptop,
   Wrench,
   FileCheck2,
+  FileText,
   History,
   BookMarked,
   Sun,
@@ -30,6 +31,8 @@ import ITEtiquetasPrint from './components/IT/ITEtiquetasPrint';
 import ITBitacora from './components/IT/ITBitacora';
 import ITImportadorExcel from './components/IT/ITImportadorExcel';
 import ITClasificacionesGlosario from './components/IT/ITClasificacionesGlosario';
+import ITFormatos from './components/IT/ITFormatos';
+import ITBitacoraDiaria from './components/IT/ITBitacoraDiaria';
 import './GestionIT.css';
 
 const SUBMODULOS = [
@@ -37,6 +40,7 @@ const SUBMODULOS = [
   { id: 'it_inventario', label: 'Inventario de Activos', icon: Laptop },
   { id: 'it_mantenimiento', label: 'Mantenimientos', icon: Wrench },
   { id: 'it_documentos', label: 'Actas y Etiquetas', icon: FileCheck2 },
+  { id: 'it_formatos', label: 'Formatos y Bitácora', icon: FileText },
   { id: 'it_clasificaciones', label: 'Clasificaciones y Glosario', icon: BookMarked },
   { id: 'it_bitacora', label: 'Bitácora e Importación', icon: History },
 ];
@@ -44,6 +48,7 @@ const SUBMODULOS = [
 export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, onCambiarSeccion }) {
   const [submodulo, setSubmodulo] = useState(seccionInicial);
   const [docSubTab, setDocSubTab] = useState('acta'); // 'acta' | 'etiquetas'
+  const [formatosSubTab, setFormatosSubTab] = useState('formatos'); // 'formatos' | 'bitacora_diaria'
   const [bitSubTab, setBitSubTab] = useState('bitacora'); // 'bitacora' | 'importar'
   const [sedeGlobal, setSedeGlobal] = useState('TODAS'); // 'TODAS' | 'MCBO' | 'CAMPO BOSCAN'
   const [theme, setTheme] = useState(() => {
@@ -609,6 +614,37 @@ export default function GestionIT({ seccionInicial = 'it_dashboard', usuario, on
                     camaras={dataFiltrada.camaras}
                     accesorios={dataFiltrada.accesorios}
                     bitacora={data.bitacora}
+                  />
+                )}
+              </div>
+            )}
+
+            {submodulo === 'it_formatos' && (
+              <div>
+                <div className="it-segmented it-no-print" style={{ marginBottom: 16 }}>
+                  <button
+                    type="button"
+                    className={`it-segmented-btn ${formatosSubTab === 'formatos' ? 'active' : ''}`}
+                    onClick={() => setFormatosSubTab('formatos')}
+                  >
+                    Formatos Oficiales (FOR-TI-001 / FOR-TI-003)
+                  </button>
+                  <button
+                    type="button"
+                    className={`it-segmented-btn ${formatosSubTab === 'bitacora_diaria' ? 'active' : ''}`}
+                    onClick={() => setFormatosSubTab('bitacora_diaria')}
+                  >
+                    Bitácora Diaria IT (Corrector Ortográfico)
+                  </button>
+                </div>
+
+                {formatosSubTab === 'formatos' ? (
+                  <ITFormatos data={data} directorio={directorio} />
+                ) : (
+                  <ITBitacoraDiaria
+                    data={data}
+                    directorio={directorio}
+                    ejecutadoPor={ejecutadoPor}
                   />
                 )}
               </div>

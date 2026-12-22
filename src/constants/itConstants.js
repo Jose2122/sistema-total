@@ -5,6 +5,7 @@ export const IT_SUBMODULOS_CATALOGO = [
   { id: 'it_inventario', label: 'Inventario de Activos' },
   { id: 'it_mantenimiento', label: 'Mantenimientos Preventivos' },
   { id: 'it_documentos', label: 'Actas y Etiquetas QR' },
+  { id: 'it_formatos', label: 'Formatos y Bitácora Diaria' },
   { id: 'it_clasificaciones', label: 'Clasificaciones y Glosario' },
   { id: 'it_bitacora', label: 'Bitácora e Importación' },
 ];
@@ -23,15 +24,35 @@ export const DEPARTAMENTOS_IT = [
   'INFRAESTRUCTURA / RED',
   'MANTENIMIENTO',
   'MANTENIMIENTO MAYOR',
-  'MANTENIMIENTO MECÁNICO',
-  'RRHH',
-  'RRLL',
+  'RRHH / RRLL',
   'SIAHO',
-  'SISTEMAS',
-  'SOPORTE E IT',
+  'SISTEMAS Y SOPORTE IT',
   'VACUUM',
   'SIN ASIGNAR',
 ];
+
+export function normalizarDepartamentoIT(depto) {
+  const raw = String(depto || '').trim();
+  if (!raw) return 'SIN ASIGNAR';
+  const up = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (up.includes('SIAHO') || up.includes('SIAOH')) return 'SIAHO';
+  if (up === 'RRHH' || up === 'RRLL' || up.includes('RRHH') || up.includes('RRLL') || up.includes('RECURSOS HUMANOS') || up.includes('RELACIONES LABORALES')) {
+    return 'RRHH / RRLL';
+  }
+  if (up === 'SISTEMAS' || up.includes('SOPORTE E IT') || up.includes('SOPORTE IT') || up.includes('SISTEMAS Y SOPORTE')) {
+    return 'SISTEMAS Y SOPORTE IT';
+  }
+  if (up.includes('MECANIC') || up.includes('MTTO. MECA') || up.includes('MTTO MECA') || up.includes('MTRTO. MECA')) {
+    return 'MANTENIMIENTO';
+  }
+  return raw.toUpperCase();
+}
 
 export const TIPOS_EQUIPO = ['PC', 'LAPTOP', 'PENDIENTE'];
 export const ESTATUS_EQUIPO = ['NUEVO', 'USADO', 'DISPONIBLE', 'PENDIENTE', 'EN REVISION'];

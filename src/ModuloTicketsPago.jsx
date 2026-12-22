@@ -2212,7 +2212,25 @@ const ModuloTicketsPago = () => {
       const tienePendientes = renglonesListos.some(r => r.cantidad_pendiente > 0);
       
       const esCreador = ticketSeleccionado?.usuario_id === currentUser?.id;
-      const esReenvio = esCreador && (ticketSeleccionado?.status === 'Edición Habilitada' || ticketSeleccionado?.status === 'Rechazado' || ticketSeleccionado?.status === 'Borrador');
+      let statusEnBD = ticketSeleccionado?.status;
+      let aprobadoEnBD = ticketSeleccionado?.aprobado_gerente_area === true;
+      try {
+        const { data: estadoActualBD } = await supabase
+          .from('tickets_directos')
+          .select('status, aprobado_gerente_area')
+          .eq('id', ticketSeleccionado.id)
+          .maybeSingle();
+        if (estadoActualBD) {
+          statusEnBD = estadoActualBD.status;
+          aprobadoEnBD = estadoActualBD.aprobado_gerente_area === true;
+        }
+      } catch (eCheck) {
+        console.warn('[ModuloTicketsPago] No se pudo verificar estado previo en BD:', eCheck);
+      }
+
+      const dbStatusUpper = String(statusEnBD || '').toUpperCase().trim();
+      const yaAprobado = aprobadoEnBD || ['EMITIDO', 'PARCIAL', 'PAGADO', 'COMPLETADO'].includes(dbStatusUpper);
+      const esReenvio = esCreador && !yaAprobado && (statusEnBD === 'Edición Habilitada' || statusEnBD === 'Rechazado' || statusEnBD === 'Borrador');
       
       const estatusFinal = esReenvio ? 'Pendiente Aprobación' : (tienePendientes ? (tieneCompras ? 'Parcial' : 'EMITIDO') : 'Pagado');
 

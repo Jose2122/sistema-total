@@ -130,7 +130,7 @@ function Dashboard() {
       setDropdowns(prev => ({ ...prev, control: true }));
     } else if (['requisiciones', 'fondos', 'tickets', 'almacen'].includes(seccionActiva)) {
       setDropdowns(prev => ({ ...prev, gestiones: true }));
-    } else if (['it_dashboard', 'it_inventario', 'it_mantenimiento', 'it_documentos', 'it_bitacora'].includes(seccionActiva)) {
+    } else if (['it_dashboard', 'it_inventario', 'it_mantenimiento', 'it_documentos', 'it_formatos', 'it_bitacora'].includes(seccionActiva)) {
       setDropdowns(prev => ({ ...prev, it: true }));
     } else if (['usuarios', 'atributos'].includes(seccionActiva)) {
       setDropdowns(prev => ({ ...prev, configuracion: true }));
@@ -155,7 +155,7 @@ function Dashboard() {
       'dashboard', 'requisiciones', 'fondos', 'tickets', 'almacen',
       'compras', 'ordenes_compra', 'reportesmaestro', 'reporte_operaciones', 'reportes', 'proveedores',
       'analytics_compras', 'ejecutivo', 'control_precios', 'usuarios', 'atributos', 'administracion', 'liquidacion', 'admin_analytics',
-      'it_dashboard', 'it_inventario', 'it_mantenimiento', 'it_documentos', 'it_bitacora'
+      'it_dashboard', 'it_inventario', 'it_mantenimiento', 'it_documentos', 'it_formatos', 'it_bitacora'
     ];
     todosModulos.forEach(modId => {
       permisos[modId] = modulos.includes(modId);
@@ -177,6 +177,7 @@ function Dashboard() {
       permisos['it_inventario'] = true;
       permisos['it_mantenimiento'] = true;
       permisos['it_documentos'] = true;
+      permisos['it_formatos'] = true;
       permisos['it_bitacora'] = true;
     }
     return {
@@ -655,7 +656,7 @@ function Dashboard() {
     if (seccionActiva === 'ejecutivo') return <ResumenEjecutivo currentUser={usuario} />;
     if (seccionActiva === 'control_precios') return <ControlPrecios currentUser={usuario} />;
     if (seccionActiva === 'analytics_compras') return <AnalyticsCompras usuario={usuario} />;
-    if (['it_dashboard', 'it_inventario', 'it_mantenimiento', 'it_documentos', 'it_bitacora'].includes(seccionActiva)) {
+    if (['it_dashboard', 'it_inventario', 'it_mantenimiento', 'it_documentos', 'it_formatos', 'it_bitacora'].includes(seccionActiva)) {
       return <GestionIT seccionInicial={seccionActiva} usuario={usuario} onCambiarSeccion={setSeccionActiva} />;
     }
     if (seccionActiva === 'dashboard') return <ResumenSesion currentUser={usuario} setActiveSeccion={setSeccionActiva} />;
@@ -1244,6 +1245,7 @@ function Dashboard() {
                   { id: 'it_inventario', icon: 'fa-laptop-code', label: 'Inventario Activos' },
                   { id: 'it_mantenimiento', icon: 'fa-screwdriver-wrench', label: 'Mantenimientos' },
                   { id: 'it_documentos', icon: 'fa-file-shield', label: 'Actas y Etiquetas' },
+                  { id: 'it_formatos', icon: 'fa-file-lines', label: 'Formatos y Bitácora' },
                   { id: 'it_bitacora', icon: 'fa-clock-rotate-left', label: 'Bitácora e Import.' }
                 ]
               },

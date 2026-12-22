@@ -52,6 +52,105 @@ const CATEGORIAS = [
   { id: 'equipos_inactivos', label: 'Inactivos', icon: ArchiveX, dataKey: 'inactivos' },
 ];
 
+const esValorPendiente = (val) => {
+  if (val === null || val === undefined) return true;
+  const s = String(val).trim().toUpperCase();
+  return (
+    !s ||
+    s === 'PENDIENTE' ||
+    s === 'N/A' ||
+    s === 'NA' ||
+    s === 'NINGUNO' ||
+    s === 'NINGUNA' ||
+    s === 'SIN ASIGNAR' ||
+    s === 'SIN SERIAL' ||
+    s === 'SIN SERIAL / OEM' ||
+    s === 'NO TIENE' ||
+    s === 'BORROSO' ||
+    s.includes('TO BE FILLED') ||
+    s === 'SYSTEM SERIAL NUMBER'
+  );
+};
+
+function obtenerCamposPendientes(tabla, r) {
+  if (!r || tabla === 'stock_consumibles_it') return [];
+  const faltantes = [];
+
+  if (tabla === 'equipos_computo') {
+    if (String(r.estatus || '').toUpperCase() === 'PENDIENTE' || String(r.tipo || '').toUpperCase() === 'PENDIENTE') {
+      faltantes.push('Tipo/Estatus');
+    }
+    if (esValorPendiente(r.responsable)) faltantes.push('Responsable');
+    if (esValorPendiente(r.hostname)) faltantes.push('Hostname');
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.modelo)) faltantes.push('Modelo');
+    if (esValorPendiente(r.serial_equipo)) faltantes.push('Serial');
+    if (esValorPendiente(r.procesador)) faltantes.push('Procesador');
+    if (!r.ram_gb || Number(r.ram_gb) <= 0) faltantes.push('RAM');
+    if (!r.disco_gb || Number(r.disco_gb) <= 0) faltantes.push('Disco');
+    if (esValorPendiente(r.sistema_operativo)) faltantes.push('S.O.');
+    return faltantes;
+  }
+
+  if (tabla === 'monitores') {
+    if (esValorPendiente(r.responsable)) faltantes.push('Responsable');
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.tamano_pulgadas)) faltantes.push('Tamaño');
+    if (esValorPendiente(r.serial_monitor)) faltantes.push('Serial');
+    return faltantes;
+  }
+
+  if (tabla === 'impresoras') {
+    if (esValorPendiente(r.responsable_usuario)) faltantes.push('Responsable');
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.modelo)) faltantes.push('Modelo');
+    if (esValorPendiente(r.serial_impresora)) faltantes.push('Serial');
+    return faltantes;
+  }
+
+  if (tabla === 'red_infraestructura') {
+    if (esValorPendiente(r.ubicacion_nodo)) faltantes.push('Ubicación');
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.modelo)) faltantes.push('Modelo');
+    if (esValorPendiente(r.serial)) faltantes.push('Serial');
+    return faltantes;
+  }
+
+  if (tabla === 'energia_ups') {
+    if (esValorPendiente(r.responsable_equipo)) faltantes.push('Responsable');
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.capacidad_va)) faltantes.push('Capacidad');
+    if (esValorPendiente(r.serial)) faltantes.push('Serial');
+    return faltantes;
+  }
+
+  if (tabla === 'camaras_cctv') {
+    if (esValorPendiente(r.zona_ubicacion)) faltantes.push('Zona');
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.modelo)) faltantes.push('Modelo');
+    if (esValorPendiente(r.serial)) faltantes.push('Serial');
+    return faltantes;
+  }
+
+  if (tabla === 'accesorios_movilidad') {
+    if (esValorPendiente(r.responsable)) faltantes.push('Responsable');
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.modelo)) faltantes.push('Modelo');
+    if (esValorPendiente(r.serial)) faltantes.push('Serial');
+    return faltantes;
+  }
+
+  if (tabla === 'equipos_inactivos') {
+    if (esValorPendiente(r.marca)) faltantes.push('Marca');
+    if (esValorPendiente(r.modelo)) faltantes.push('Modelo');
+    if (esValorPendiente(r.serial)) faltantes.push('Serial');
+    if (esValorPendiente(r.motivo_falla)) faltantes.push('Motivo');
+    return faltantes;
+  }
+
+  return faltantes;
+}
+
 export default function ITInventario({
   data,
   allData,
@@ -70,6 +169,7 @@ export default function ITInventario({
   const [filtroDpto, setFiltroDpto] = useState('TODOS');
   const [filtroEstatus, setFiltroEstatus] = useState('TODOS');
   const [filtroActa, setFiltroActa] = useState('TODAS');
+  const [soloDataPendiente, setSoloDataPendiente] = useState(false);
 
   const [modalForm, setModalForm] = useState(null); // { tabla, registro }
   const [modalReasignar, setModalReasignar] = useState(null);
@@ -162,6 +262,11 @@ export default function ITInventario({
     return Array.from(set).sort();
   }, [registrosBase]);
 
+  const cantidadDataPendiente = useMemo(() => {
+    if (catActiva === 'stock_consumibles_it') return 0;
+    return registrosBase.filter((r) => obtenerCamposPendientes(catActiva, r).length > 0).length;
+  }, [registrosBase, catActiva]);
+
   const registrosFiltrados = useMemo(() => {
     const q = busqueda.toLowerCase().trim();
     return registrosBase.filter((r) => {
@@ -170,13 +275,14 @@ export default function ITInventario({
       if (filtroDpto !== 'TODOS' && dpto !== filtroDpto) return false;
       if (filtroEstatus !== 'TODOS' && est !== filtroEstatus) return false;
       if (catActiva === 'equipos_computo' && filtroActa !== 'TODAS' && r.acta_entrega !== filtroActa) return false;
+      if (soloDataPendiente && obtenerCamposPendientes(catActiva, r).length === 0) return false;
       if (q) {
         const blob = Object.values(r).filter((v) => typeof v === 'string' || typeof v === 'number').join(' ').toLowerCase();
         if (!blob.includes(q)) return false;
       }
       return true;
     });
-  }, [registrosBase, busqueda, filtroDpto, filtroEstatus, filtroActa, catActiva]);
+  }, [registrosBase, busqueda, filtroDpto, filtroEstatus, filtroActa, soloDataPendiente, catActiva]);
 
   const handleMttoRapido = async (activo, e) => {
     if (e) e.stopPropagation();
@@ -294,6 +400,24 @@ export default function ITInventario({
             <option value="DEVUELTA">Devuelta</option>
             <option value="N/A">N/A</option>
           </select>
+        )}
+
+        {catActiva !== 'stock_consumibles_it' && (
+          <button
+            type="button"
+            className="it-btn"
+            onClick={() => setSoloDataPendiente((v) => !v)}
+            title="Mostrar únicamente equipos con campos vacíos o pendientes por completar"
+            style={{
+              background: soloDataPendiente ? '#d97706' : 'rgba(245, 158, 11, 0.12)',
+              color: soloDataPendiente ? '#ffffff' : '#b45309',
+              border: `1.5px solid ${soloDataPendiente ? '#b45309' : 'rgba(217, 119, 6, 0.4)'}`,
+              fontWeight: 800,
+            }}
+          >
+            <AlertOctagon size={14} />
+            <span>Data Pendiente ({cantidadDataPendiente})</span>
+          </button>
         )}
 
         <div className="it-segmented">
@@ -490,6 +614,29 @@ export default function ITInventario({
                         <span className="it-code-chip">{eqById.get(item.equipo_asociado_id) || 'Equipo'}</span>
                       </div>
                     )}
+                    {(() => {
+                      const faltan = obtenerCamposPendientes(catActiva, item);
+                      if (faltan.length === 0) return null;
+                      return (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            padding: '5px 8px',
+                            borderRadius: 8,
+                            background: 'rgba(245, 158, 11, 0.12)',
+                            border: '1px solid rgba(217, 119, 6, 0.35)',
+                            color: '#92400e',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            lineHeight: 1.35,
+                          }}
+                          title={`Campos pendientes por completar: ${faltan.join(', ')}`}
+                        >
+                          Pendiente llenar: {faltan.slice(0, 4).join(', ')}
+                          {faltan.length > 4 ? ` (+${faltan.length - 4})` : ''}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Footer con 3 Mini-Indicadores + Ficha Técnica */}

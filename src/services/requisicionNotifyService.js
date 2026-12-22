@@ -89,10 +89,12 @@ export async function notificarAprobadoresExterno(targetIds = [], reqDatos = {})
         ? window.location.origin
         : 'https://sitc.totalclean.com.ve';
 
-    if (correos.length > 0 || telefonos.length > 0) {
+    // Solo invocar la Edge Function cuando hay WhatsApp habilitado (correos de requisición desactivados)
+    if (telefonos.length > 0) {
       await supabase.functions.invoke('enviar-notificacion-req', {
         body: {
-          to: correos,
+          to: [],
+          send_email: false,
           whatsapp_to: telefonos,
           site_url: siteUrl,
           record: {

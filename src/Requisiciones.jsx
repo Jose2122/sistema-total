@@ -62,13 +62,14 @@ const Requisiciones = ({ isOpen, onClose, datosPredefinidos, onSuccess, currentU
     const emailLower = (currentUser?.correo || '').toLowerCase();
     if (emailLower === 'jcontreras.totalclean@gmail.com' || currentUser?.esSuperAdmin || currentUser?.esAdminReal) return 4;
     if (emailLower === 'karincmm1@gmail.com') return 3;
-    const r = (rol || '').toLowerCase();
-    if (r.includes('gerente general') || r.includes('admin') || r.includes('director')) return 4;
+    const r = (rol || '').toLowerCase().trim();
+    if (r.includes('gerente general') || r.includes('director')) return 4;
+    if (r === 'admin' || r === 'superadmin' || r === 'administrador' || r.includes('super admin') || r.includes('administrador de sistema')) return 4;
     if (r.includes('gerente de área') || r.includes('gerente area')) return 3;
     if (r.includes('gerente de proyecto')) return 2.5;
     if (r.includes('gerente')) return 3;
     if (r.includes('coordinador')) return 2;
-    if (r.includes('analista')) return 1;
+    if (r.includes('analista') || r.includes('asistente')) return 1;
     return 0;
   };
 

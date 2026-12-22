@@ -68,7 +68,7 @@ export default function ITActaEntrega({
   const handleDescargarPDF = async () => {
     if (!equipo) return;
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
-    const logoInfo = await cargarImagenConDimensiones('/logo.png');
+    const logoInfo = await cargarImagenConDimensiones('/logo-tc-azul.png');
 
     // Encabezado limpio fondo blanco (ahorro de tinta en impresión B/N)
     const headerTop = 10;
@@ -370,7 +370,7 @@ export default function ITActaEntrega({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
               <img
-                src="/logo.png"
+                src="/logo-tc-azul.png"
                 alt="Total Clean, C.A."
                 style={{ height: 48, width: 'auto', objectFit: 'contain', display: 'block' }}
               />
