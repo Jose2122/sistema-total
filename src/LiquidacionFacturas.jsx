@@ -2615,6 +2615,793 @@ const LiquidacionFacturas = ({ currentUser }) => {
     }
   };
 
+  // ============================================================================
+  // CARGADOR COMPLETO SIN LÍMITE DE ODCs + ÍTEMS + REQUISICIONES VINCULADAS
+  // ============================================================================
+  const cargarDatasetCompletoODCs = async () => {
+    const fetchAllPaginated = async (tabla, selectCols, orderCol = 'id') => {
+      const PAGE_SIZE = 1000;
+      const all = [];
+      let page = 0;
+      while (true) {
+        const from = page * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+        const { data: chunk, error } = await supabase
+          .from(tabla)
+          .select(selectCols)
+          .order(orderCol, { ascending: true })
+          .range(from, to);
+        if (error) throw error;
+        if (chunk && chunk.length > 0) all.push(...chunk);
+        if (!chunk || chunk.length < PAGE_SIZE) break;
+        page += 1;
+      }
+      return all;
+    };
+
+    const [todasOdcs, todosItems, todasReqs] = await Promise.all([
+      fetchAllPaginated('ordenes_compra', '*', 'id'),
+      fetchAllPaginated(
+        'ordenes_compra_items',
+        'id, orden_compra_id, item_numero, descripcion, cantidad, unidad, precio_unitario, total_fila',
+        'id'
+      ).catch(() => []),
+      fetchAllPaginated(
+        'requisiciones',
+        'id, correlativo_req, centro_costo, gerencia, justificacion, solicitante, fecha_emision',
+        'id'
+      ).catch(() => []),
+    ]);
+
+    // Indexar requisiciones tanto por id como por correlativo_req
+    const reqsById = new Map();
+    const reqsByCorrel = new Map();
+    todasReqs.forEach(r => {
+      if (r.id !== undefined && r.id !== null) reqsById.set(String(r.id).trim(), r);
+      const c = String(r.correlativo_req || '').replace(/^REQ-?/i, '').trim().toUpperCase();
+      if (c) reqsByCorrel.set(c, r);
+    });
+
+    // Agrupar ítems por orden_compra_id
+    const itemsByOdcId = new Map();
+    todosItems.forEach(it => {
+      if (!it.orden_compra_id) return;
+      const k = String(it.orden_compra_id);
+      if (!itemsByOdcId.has(k)) itemsByOdcId.set(k, []);
+      itemsByOdcId.get(k).push(it);
+    });
+
+    const parseCorrelativoKey = (numOdc, fallbackId) => {
+      const str = String(numOdc || '').trim().toUpperCase();
+      const match = str.match(/(\d{2,4})[-/](\d+)$/);
+      if (match) {
+        const anio = parseInt(match[1], 10);
+        const seq = parseInt(match[2], 10);
+        return { anio: anio < 100 ? 2000 + anio : anio, seq, raw: str };
+      }
+      const onlyDigits = str.match(/(\d+)$/);
+      return {
+        anio: 2026,
+        seq: onlyDigits ? parseInt(onlyDigits[1], 10) : (Number(fallbackId) || 9999999),
+        raw: str
+      };
+    };
+
+    const limpiarTextoMotivo = (val) => {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (!s || s === '[]' || s === '{}') return '';
+      if (s.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(s);
+          if (Array.isArray(parsed)) {
+            return parsed.map(x => (typeof x === 'string' ? x : (x?.text || x?.comentario || ''))).filter(Boolean).join(' | ');
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return s;
+    };
+
+    const dataset = [];
+    todasOdcs.forEach(o => {
+      const stOrden = String(o.estatus_orden || o.estatus || o.status || '').toUpperCase().trim();
+      const stPagoRaw = String(o.estatus_pago || o.status_pago || 'PENDIENTE').toUpperCase().trim();
+      const stAprob = String(o.estado_aprobacion_precio || o.estatus_aprobacion_compras || '').toLowerCase().trim();
+      const tieneRechazoEnComentario =
+        typeof o.carlos_comentario_aprobacion === 'string' &&
+        o.carlos_comentario_aprobacion.startsWith('[RECHAZADO]:');
+
+      if (
+        stOrden === 'ANULADA' ||
+        stPagoRaw === 'ANULADA' ||
+        stOrden === 'RECHAZADA' ||
+        stAprob === 'rechazado' ||
+        tieneRechazoEnComentario
+      ) {
+        return;
+      }
+
+      // Buscar requisición vinculada por ID o por correlativo
+      const rawReqId = String(o.requisicion_id || '').trim();
+      const cleanReq = String(o.numero_req || o.correlativo_req || o.requisicion_correlativo || rawReqId || '')
+        .replace(/^REQ-?/i, '')
+        .trim()
+        .toUpperCase();
+      const linkedReq =
+        (rawReqId && reqsById.get(rawReqId)) ||
+        (cleanReq && reqsByCorrel.get(cleanReq)) ||
+        (cleanReq && reqsById.get(cleanReq)) ||
+        null;
+
+      const abonos = obtenerAbonosOdc(o, todasReqs, typeof abonosGlobales !== 'undefined' ? abonosGlobales : []);
+
+      const totalVal = Number(o.total_general ?? o.total ?? o.monto_total ?? 0);
+      const totalAbonado = abonos.reduce((acc, a) => acc + (Number(a.monto) || 0), 0);
+      const saldoPendiente = stPagoRaw === 'PAGADO' ? 0 : Math.max(0, totalVal - totalAbonado);
+
+      let estatusCalculado = stPagoRaw || 'PENDIENTE';
+      if (stPagoRaw === 'PAGADO' || (totalVal > 0 && saldoPendiente <= 0.01 && totalAbonado > 0)) {
+        estatusCalculado = 'PAGADO';
+      } else if (totalAbonado > 0) {
+        estatusCalculado = 'PAGADO PARCIAL';
+      } else {
+        estatusCalculado = 'PENDIENTE';
+      }
+
+      const estaPagada = estatusCalculado === 'PAGADO';
+      const aprobadaCxp = odcEstaAprobadaParaCxp(o);
+      const estadoFlujo = estaPagada
+        ? 'Saldada'
+        : (aprobadaCxp ? 'Aprobada en CxP' : 'Pendiente Firma / Revisión');
+
+      // Construir resumen breve de ítems/filas de la ODC
+      const odcItems = (itemsByOdcId.get(String(o.id)) || [])
+        .slice()
+        .sort((a, b) => (Number(a.item_numero) || 0) - (Number(b.item_numero) || 0));
+      const fallbackItems = odcItems.length === 0 ? parsearItems(o.items || o.renglones || []) : [];
+      const listaItems = odcItems.length > 0 ? odcItems : fallbackItems;
+
+      const resumenItems = listaItems.length > 0
+        ? listaItems
+            .map(it => {
+              const cant = Number(it.cantidad ?? it.cant ?? 0);
+              const uni = String(it.unidad || it.uni || '').trim();
+              const desc = String(it.descripcion || it.desc || '').trim();
+              if (!desc) return null;
+              return cant > 0 ? `• ${cant}${uni ? ` ${uni}` : ''} - ${desc}` : `• ${desc}`;
+            })
+            .filter(Boolean)
+            .join('\n')
+        : '—';
+
+      const motivoOdc =
+        limpiarTextoMotivo(o.motivo) ||
+        limpiarTextoMotivo(o.justificacion) ||
+        limpiarTextoMotivo(o.concepto) ||
+        limpiarTextoMotivo(linkedReq?.justificacion) ||
+        limpiarTextoMotivo(o.observaciones) ||
+        (listaItems[0]?.descripcion ? String(listaItems[0].descripcion).trim() : '—');
+
+      const nroReqFinal =
+        linkedReq?.correlativo_req ||
+        o.numero_req ||
+        o.correlativo_req ||
+        o.requisicion_correlativo ||
+        (rawReqId && !/^[0-9a-f-]{20,}$/i.test(rawReqId) ? rawReqId : 'Sin Req.');
+
+      const centroCostoFinal =
+        o.centro_costo ||
+        linkedReq?.centro_costo ||
+        o.obra ||
+        o.lugar_entrega ||
+        '—';
+
+      const gerenciaFinal =
+        o.gerencia ||
+        o.departamento ||
+        linkedReq?.gerencia ||
+        '—';
+
+      const refsDetalle = abonos
+        .map(a => {
+          const fStr = a.fecha ? String(a.fecha).split('T')[0] : '';
+          const montoStr = `$${(Number(a.monto) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          return [a.banco_nombre || null, a.referencia ? `Ref: ${a.referencia}` : null, montoStr, fStr || null]
+            .filter(Boolean)
+            .join(' | ');
+        })
+        .join(' ; ');
+
+      const ultimaFechaPago = abonos.length > 0
+        ? abonos[abonos.length - 1]?.fecha || o.fecha_pago || ''
+        : (o.fecha_pago || '');
+
+      dataset.push({
+        numero_odc: o.numero_odc || `ODC-${String(o.id).padStart(6, '0')}`,
+        fecha_emision: o.fecha_emision || o.created_at || '',
+        numero_req: nroReqFinal,
+        proveedor: String(o.proveedor_nombre || 'Sin Proveedor').trim(),
+        rif: String(o.proveedor_rif || '—').trim(),
+        condicion: o.tipo_pago === 'CREDITO' ? 'CRÉDITO' : 'CONTADO',
+        centro_costo: centroCostoFinal,
+        gerencia: gerenciaFinal,
+        motivo: motivoOdc,
+        resumen_items: resumenItems,
+        cant_items: listaItems.length,
+        total: totalVal,
+        abonado: estaPagada && totalAbonado === 0 ? totalVal : totalAbonado,
+        saldo: saldoPendiente,
+        estatus: estatusCalculado,
+        esta_pagada: estaPagada,
+        estado_flujo: estadoFlujo,
+        fecha_ref: estaPagada
+          ? (ultimaFechaPago || o.updated_at || o.fecha_emision || '')
+          : (o.fecha_vencimiento_credito || o.fecha_vencimiento_pago || ''),
+        detalle_pagos: refsDetalle || (o.orden_pago_ref ? `Ref: ${o.orden_pago_ref}` : '—'),
+        _sort: parseCorrelativoKey(o.numero_odc, o.id)
+      });
+    });
+
+    // Ordenar estrictamente por correlativo ascendente
+    dataset.sort((a, b) => {
+      if (a._sort.anio !== b._sort.anio) return a._sort.anio - b._sort.anio;
+      if (a._sort.seq !== b._sort.seq) return a._sort.seq - b._sort.seq;
+      return a._sort.raw.localeCompare(b._sort.raw);
+    });
+
+    return dataset;
+  };
+
+  // Helper: calcula altura dinámica de fila en Excel para que el texto con wrapText nunca se corte
+  const calcularAlturaFilaExcel = (celdasConAncho, minHeight = 24, lineHeight = 16.5, padding = 10) => {
+    let maxLineas = 1;
+    celdasConAncho.forEach(({ text, width }) => {
+      if (text === null || text === undefined) return;
+      const str = String(text).trim();
+      if (!str || str === '—') return;
+      // Factor conservador (0.82) porque gran parte de los textos están en MAYÚSCULAS
+      const charsPorLinea = Math.max(8, Math.floor((Number(width) || 20) * 0.82));
+      let lineasCelda = 0;
+      str.split(/\r?\n/).forEach(parrafo => {
+        const palabras = parrafo.trim().split(/\s+/).filter(Boolean);
+        if (palabras.length === 0) {
+          lineasCelda += 1;
+          return;
+        }
+        let anchoActual = 0;
+        let lineasParrafo = 1;
+        palabras.forEach(pal => {
+          if (pal.length > charsPorLinea) {
+            if (anchoActual > 0) {
+              lineasParrafo += 1;
+              anchoActual = 0;
+            }
+            lineasParrafo += Math.ceil(pal.length / charsPorLinea) - 1;
+            anchoActual = pal.length % charsPorLinea || charsPorLinea;
+          } else if (anchoActual === 0) {
+            anchoActual = pal.length;
+          } else if (anchoActual + 1 + pal.length <= charsPorLinea) {
+            anchoActual += 1 + pal.length;
+          } else {
+            lineasParrafo += 1;
+            anchoActual = pal.length;
+          }
+        });
+        lineasCelda += lineasParrafo;
+      });
+      if (lineasCelda > maxLineas) maxLineas = lineasCelda;
+    });
+    // Límite máximo permitido por Excel es 409 pt
+    return Math.min(409, Math.max(minHeight, Math.ceil(maxLineas * lineHeight + padding)));
+  };
+
+  // ============================================================================
+  // REPORTES EXCEL DE ÓRDENES DE COMPRA (PENDIENTES vs PAGADAS) — DESDE LA 1RA HASTA LA ACTUAL
+  // ============================================================================
+  const exportarReporteODCPorEstado = async (modo = 'pendientes') => {
+    const esPagadas = modo === 'pagadas';
+    const toastId = `rep-odc-${modo}`;
+    setExportandoReporte(true);
+    toast.loading(
+      esPagadas
+        ? 'Consultando todas las ODC pagadas y sus ítems (sin límite)...'
+        : 'Consultando todas las ODC pendientes por pagar y sus ítems (sin límite)...',
+      { id: toastId }
+    );
+
+    try {
+      const dataset = await cargarDatasetCompletoODCs();
+      const procesadas = dataset.filter(d => (esPagadas ? d.esta_pagada : !d.esta_pagada));
+
+      if (procesadas.length === 0) {
+        toast.dismiss(toastId);
+        toast.error(
+          esPagadas
+            ? 'No se encontraron Órdenes de Compra pagadas.'
+            : 'No se encontraron Órdenes de Compra pendientes por pagar.'
+        );
+        return;
+      }
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'Total Clean C.A. - Cuentas por Pagar';
+      workbook.created = new Date();
+
+      const sheetName = esPagadas ? 'ODC Pagadas' : 'ODC Pendientes por Pagar';
+      const ws = workbook.addWorksheet(sheetName);
+      const fechaHoy = new Date().toISOString().split('T')[0];
+
+      ws.mergeCells('A1:Q1');
+      const titleCell = ws.getCell('A1');
+      titleCell.value = esPagadas
+        ? 'TOTAL CLEAN, C.A. — REPORTE DE ÓRDENES DE COMPRA PAGADAS / SALDADAS (POR CORRELATIVO)'
+        : 'TOTAL CLEAN, C.A. — REPORTE DE ÓRDENES DE COMPRA PENDIENTES POR PAGAR (POR CORRELATIVO)';
+      titleCell.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: esPagadas ? 'FF0F766E' : 'FFD97706' } };
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(1).height = 34;
+
+      ws.mergeCells('A2:Q2');
+      const subCell = ws.getCell('A2');
+      subCell.value = `Cuentas por Pagar | Ordenado de la primera ODC (${procesadas[0].numero_odc}) hasta la actual (${procesadas[procesadas.length - 1].numero_odc}) | Total registros: ${procesadas.length} | Generado: ${fechaHoy}`;
+      subCell.font = { name: 'Arial', size: 9.5, italic: true, color: { argb: 'FF334155' } };
+      subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      subCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(2).height = 22;
+
+      const headers = [
+        'N° ODC',
+        'FECHA ODC',
+        'N° REQUISICIÓN',
+        'PROVEEDOR',
+        'RIF',
+        'CONDICIÓN',
+        'CENTRO DE COSTO',
+        'GERENCIA',
+        'MOTIVO / CONCEPTO',
+        'RESUMEN DE ÍTEMS / FILAS',
+        'MONTO TOTAL ($)',
+        'TOTAL ABONADO ($)',
+        'SALDO PENDIENTE ($)',
+        'ESTATUS PAGO',
+        'APROBACIÓN / FLUJO',
+        esPagadas ? 'FECHA DE PAGO' : 'VENCIMIENTO',
+        'DETALLE / REFERENCIAS DE PAGO'
+      ];
+      ws.addRow(headers);
+      const hdrRow = ws.getRow(3);
+      hdrRow.height = 26;
+      hdrRow.eachCell(cell => {
+        cell.font = { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.border = {
+          top: { style: 'thin', color: { argb: 'FF0F172A' } },
+          bottom: { style: 'thin', color: { argb: 'FF0F172A' } },
+          left: { style: 'thin', color: { argb: 'FF334155' } },
+          right: { style: 'thin', color: { argb: 'FF334155' } }
+        };
+      });
+
+      let sumTotal = 0;
+      let sumAbonado = 0;
+      let sumSaldo = 0;
+
+      const parseExcelDate = (val) => {
+        if (!val) return '—';
+        const iso = String(val).split('T')[0];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+          return new Date(`${iso}T12:00:00`);
+        }
+        return String(val);
+      };
+
+      procesadas.forEach((item, idx) => {
+        sumTotal += item.total;
+        sumAbonado += item.abonado;
+        sumSaldo += item.saldo;
+
+        const fechaEm = parseExcelDate(item.fecha_emision);
+        const fechaRef = parseExcelDate(item.fecha_ref);
+
+        const row = ws.addRow([
+          item.numero_odc,
+          fechaEm,
+          item.numero_req,
+          item.proveedor,
+          item.rif,
+          item.condicion,
+          item.centro_costo,
+          item.gerencia,
+          item.motivo,
+          item.resumen_items,
+          item.total,
+          item.abonado,
+          item.saldo,
+          item.estatus,
+          item.estado_flujo,
+          fechaRef,
+          item.detalle_pagos
+        ]);
+
+        row.height = calcularAlturaFilaExcel([
+          { text: item.proveedor, width: 32 },
+          { text: item.centro_costo, width: 22 },
+          { text: item.gerencia, width: 20 },
+          { text: item.motivo, width: 44 },
+          { text: item.resumen_items, width: 58 },
+          { text: item.detalle_pagos, width: 42 }
+        ]);
+        const zebraFill = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+
+        row.eachCell((cell, colNumber) => {
+          cell.font = { size: 9.5, color: { argb: 'FF0F172A' }, bold: colNumber === 1 || colNumber === 13 };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: zebraFill } };
+          cell.border = {
+            top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+          };
+          cell.alignment = { vertical: 'middle' };
+        });
+
+        row.getCell(1).numFmt = '@';
+        row.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+        if (fechaEm instanceof Date) row.getCell(2).numFmt = 'dd/mm/yyyy';
+        row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(4).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(7).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(8).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(9).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(10).alignment = { wrapText: true, vertical: 'middle' };
+        row.getCell(11).numFmt = '"$"#,##0.00';
+        row.getCell(11).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(12).numFmt = '"$"#,##0.00';
+        row.getCell(12).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(13).numFmt = '"$"#,##0.00';
+        row.getCell(13).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(13).font = { size: 9.5, bold: true, color: { argb: item.saldo > 0.01 ? 'FFB45309' : 'FF15803D' } };
+        row.getCell(14).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(15).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(16).alignment = { horizontal: 'center', vertical: 'middle' };
+        if (fechaRef instanceof Date) row.getCell(16).numFmt = 'dd/mm/yyyy';
+        row.getCell(17).alignment = { wrapText: true, vertical: 'middle' };
+      });
+
+      const totRow = ws.addRow([
+        'TOTALES',
+        `${procesadas.length} ODCs`,
+        '', '', '', '', '', '', '', '',
+        sumTotal,
+        sumAbonado,
+        sumSaldo,
+        '', '', '', ''
+      ]);
+      totRow.height = 26;
+      totRow.eachCell((cell) => {
+        cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        cell.alignment = { vertical: 'middle' };
+      });
+      totRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+      totRow.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+      totRow.getCell(11).numFmt = '"$"#,##0.00';
+      totRow.getCell(11).alignment = { horizontal: 'right', vertical: 'middle' };
+      totRow.getCell(12).numFmt = '"$"#,##0.00';
+      totRow.getCell(12).alignment = { horizontal: 'right', vertical: 'middle' };
+      totRow.getCell(13).numFmt = '"$"#,##0.00';
+      totRow.getCell(13).alignment = { horizontal: 'right', vertical: 'middle' };
+
+      ws.columns = [
+        { width: 18 }, // N° ODC
+        { width: 14 }, // Fecha ODC
+        { width: 18 }, // Requisición
+        { width: 32 }, // Proveedor
+        { width: 15 }, // RIF
+        { width: 13 }, // Condición
+        { width: 22 }, // Centro de Costo
+        { width: 20 }, // Gerencia
+        { width: 44 }, // Motivo / Concepto
+        { width: 58 }, // Resumen de Ítems / Filas
+        { width: 17 }, // Monto Total
+        { width: 17 }, // Total Abonado
+        { width: 18 }, // Saldo Pendiente
+        { width: 16 }, // Estatus Pago
+        { width: 22 }, // Aprobación / Flujo
+        { width: 15 }, // Fecha Pago / Vencimiento
+        { width: 42 }  // Detalle Pagos
+      ];
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const nombreArchivo = esPagadas
+        ? `ODC_Pagadas_Correlativo_${fechaHoy}.xlsx`
+        : `ODC_Pendientes_Por_Pagar_Correlativo_${fechaHoy}.xlsx`;
+      saveAs(new Blob([buffer]), nombreArchivo);
+
+      toast.dismiss(toastId);
+      toast.success(
+        esPagadas
+          ? `Excel de ${procesadas.length} ODC pagadas descargado.`
+          : `Excel de ${procesadas.length} ODC pendientes por pagar descargado.`
+      );
+    } catch (err) {
+      console.error('Error al exportar reporte ODC por estado:', err);
+      toast.dismiss(toastId);
+      toast.error('Error al generar el reporte Excel: ' + err.message);
+    } finally {
+      setExportandoReporte(false);
+    }
+  };
+
+  // ============================================================================
+  // REPORTE EXCEL RESUMEN: DEUDA TOTAL POR PROVEEDOR (CON CANTIDAD DE ODCs)
+  // ============================================================================
+  const exportarDeudaPorProveedorExcel = async () => {
+    const toastId = 'rep-deuda-prov';
+    setExportandoReporte(true);
+    toast.loading('Calculando deuda consolidada por proveedor (todas las ODC pendientes)...', { id: toastId });
+
+    try {
+      const dataset = await cargarDatasetCompletoODCs();
+      const pendientes = dataset.filter(d => !d.esta_pagada);
+
+      if (pendientes.length === 0) {
+        toast.dismiss(toastId);
+        toast.error('No hay Órdenes de Compra pendientes por pagar.');
+        return;
+      }
+
+      const mapProv = new Map();
+      pendientes.forEach(item => {
+        const rifClean = String(item.rif || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+        const nomClean = String(item.proveedor || 'SIN PROVEEDOR').trim().toUpperCase();
+        const key = rifClean && rifClean.length >= 6 ? rifClean : nomClean;
+
+        if (!mapProv.has(key)) {
+          mapProv.set(key, {
+            proveedor: item.proveedor,
+            rif: item.rif,
+            cantidad_odc: 0,
+            odcs_credito: 0,
+            odcs_contado: 0,
+            total_odc: 0,
+            total_abonado: 0,
+            total_adeudado: 0,
+            lista_odcs: [],
+            detalle_odcs: []
+          });
+        }
+        const entry = mapProv.get(key);
+        entry.cantidad_odc += 1;
+        if (item.condicion === 'CRÉDITO') entry.odcs_credito += 1;
+        else entry.odcs_contado += 1;
+        entry.total_odc += item.total;
+        entry.total_abonado += item.abonado;
+        entry.total_adeudado += item.saldo;
+        entry.lista_odcs.push(item.numero_odc);
+        entry.detalle_odcs.push(item);
+      });
+
+      const resumen = Array.from(mapProv.values()).sort((a, b) => b.total_adeudado - a.total_adeudado);
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'Total Clean C.A. - Cuentas por Pagar';
+      workbook.created = new Date();
+
+      const ws = workbook.addWorksheet('Deuda por Proveedor', {
+        properties: {
+          outlineLevelRow: 1,
+          outlineProperties: { summaryBelow: false, summaryRight: false }
+        }
+      });
+      const fechaHoy = new Date().toISOString().split('T')[0];
+
+      ws.mergeCells('A1:I1');
+      const titleCell = ws.getCell('A1');
+      titleCell.value = 'TOTAL CLEAN, C.A. — DEUDA CONSOLIDADA POR PROVEEDOR (ÓRDENES DE COMPRA PENDIENTES)';
+      titleCell.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } };
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(1).height = 34;
+
+      ws.mergeCells('A2:I2');
+      const subCell = ws.getCell('A2');
+      subCell.value = `Total Proveedores con saldo pendiente: ${resumen.length} | Total ODCs pendientes: ${pendientes.length} | Haz clic en [+] a la izquierda para expandir el detalle de ODCs | Generado: ${fechaHoy}`;
+      subCell.font = { name: 'Arial', size: 9.5, italic: true, color: { argb: 'FF334155' } };
+      subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      subCell.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(2).height = 22;
+
+      const headers = [
+        'PROVEEDOR',
+        'RIF',
+        'CANT. ODC PENDIENTES',
+        'ODC CRÉDITO',
+        'ODC CONTADO',
+        'MONTO TOTAL ODC ($)',
+        'TOTAL ABONADO ($)',
+        'TOTAL ADEUDADO ($)',
+        'CORRELATIVOS DE ODC PENDIENTES (EXPANDIR [+])'
+      ];
+      ws.addRow(headers);
+      const hdrRow = ws.getRow(3);
+      hdrRow.height = 32;
+      hdrRow.eachCell(cell => {
+        cell.font = { bold: true, size: 9.5, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      });
+
+      const fmtFechaCorta = (val) => {
+        if (!val) return '—';
+        const iso = String(val).split('T')[0];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+          const [y, m, d] = iso.split('-');
+          return `${d}/${m}/${y}`;
+        }
+        return iso;
+      };
+
+      let gCant = 0;
+      let gCred = 0;
+      let gCont = 0;
+      let gTot = 0;
+      let gAbon = 0;
+      let gDeuda = 0;
+
+      resumen.forEach((p, idx) => {
+        gCant += p.cantidad_odc;
+        gCred += p.odcs_credito;
+        gCont += p.odcs_contado;
+        gTot += p.total_odc;
+        gAbon += p.total_abonado;
+        gDeuda += p.total_adeudado;
+
+        const correlativosPreview =
+          p.lista_odcs.length <= 3
+            ? p.lista_odcs.join(', ')
+            : `${p.lista_odcs.slice(0, 2).join(', ')} ... (+${p.lista_odcs.length - 2} más — clic en [+])`;
+
+        const row = ws.addRow([
+          p.proveedor,
+          p.rif,
+          p.cantidad_odc,
+          p.odcs_credito,
+          p.odcs_contado,
+          p.total_odc,
+          p.total_abonado,
+          p.total_adeudado,
+          correlativosPreview
+        ]);
+        // Fila compacta y uniforme para priorizar los datos principales
+        row.height = 24;
+        row.outlineLevel = 0;
+        const zebraFill = idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        row.eachCell((cell, col) => {
+          cell.font = { size: 9.5, color: { argb: 'FF0F172A' }, bold: col === 1 || col === 3 || col === 8 };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: zebraFill } };
+          cell.border = {
+            top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+          };
+          cell.alignment = { vertical: 'middle' };
+        });
+
+        row.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+        row.getCell(6).numFmt = '"$"#,##0.00';
+        row.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(7).numFmt = '"$"#,##0.00';
+        row.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(8).numFmt = '"$"#,##0.00';
+        row.getCell(8).alignment = { horizontal: 'right', vertical: 'middle' };
+        row.getCell(8).font = { size: 10, bold: true, color: { argb: 'FFB91C1C' } };
+        row.getCell(9).alignment = { wrapText: false, vertical: 'middle' };
+
+        // Filas hijas agrupadas y colapsadas por defecto (el usuario presiona [+] en Excel para ver cada ODC)
+        p.detalle_odcs.forEach(odc => {
+          const childRow = ws.addRow([
+            `   ↳ ${odc.numero_odc}`,
+            fmtFechaCorta(odc.fecha_emision),
+            odc.numero_req || '—',
+            odc.condicion === 'CRÉDITO' ? 'CRÉDITO' : '—',
+            odc.condicion === 'CONTADO' ? 'CONTADO' : '—',
+            odc.total,
+            odc.abonado,
+            odc.saldo,
+            odc.motivo || '—'
+          ]);
+          childRow.height = 20;
+          childRow.outlineLevel = 1;
+          childRow.hidden = true;
+          childRow.eachCell(cell => {
+            cell.font = { size: 8.5, italic: true, color: { argb: 'FF334155' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+            cell.border = {
+              top: { style: 'hair', color: { argb: 'FFCBD5E1' } },
+              bottom: { style: 'hair', color: { argb: 'FFCBD5E1' } },
+              left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+              right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+            };
+            cell.alignment = { vertical: 'middle' };
+          });
+          childRow.getCell(2).alignment = { horizontal: 'center', vertical: 'middle' };
+          childRow.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+          childRow.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+          childRow.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+          childRow.getCell(6).numFmt = '"$"#,##0.00';
+          childRow.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
+          childRow.getCell(7).numFmt = '"$"#,##0.00';
+          childRow.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+          childRow.getCell(8).numFmt = '"$"#,##0.00';
+          childRow.getCell(8).alignment = { horizontal: 'right', vertical: 'middle' };
+          childRow.getCell(8).font = { size: 8.5, bold: true, color: { argb: 'FF991B1B' } };
+        });
+      });
+
+      const totRow = ws.addRow([
+        `TOTAL GENERAL (${resumen.length} PROVEEDORES)`,
+        '',
+        gCant,
+        gCred,
+        gCont,
+        gTot,
+        gAbon,
+        gDeuda,
+        ''
+      ]);
+      totRow.height = 26;
+      totRow.eachCell(cell => {
+        cell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+        cell.alignment = { vertical: 'middle' };
+      });
+      totRow.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+      totRow.getCell(4).alignment = { horizontal: 'center', vertical: 'middle' };
+      totRow.getCell(5).alignment = { horizontal: 'center', vertical: 'middle' };
+      totRow.getCell(6).numFmt = '"$"#,##0.00';
+      totRow.getCell(6).alignment = { horizontal: 'right', vertical: 'middle' };
+      totRow.getCell(7).numFmt = '"$"#,##0.00';
+      totRow.getCell(7).alignment = { horizontal: 'right', vertical: 'middle' };
+      totRow.getCell(8).numFmt = '"$"#,##0.00';
+      totRow.getCell(8).alignment = { horizontal: 'right', vertical: 'middle' };
+
+      ws.columns = [
+        { width: 36 }, // Proveedor
+        { width: 16 }, // RIF
+        { width: 18 }, // Cant ODC Pendientes
+        { width: 14 }, // ODC Crédito
+        { width: 14 }, // ODC Contado
+        { width: 19 }, // Monto Total ODC
+        { width: 18 }, // Total Abonado
+        { width: 20 }, // Total Adeudado
+        { width: 55 }  // Correlativos
+      ];
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      saveAs(new Blob([buffer]), `Deuda_Total_Por_Proveedor_${fechaHoy}.xlsx`);
+
+      toast.dismiss(toastId);
+      toast.success(`Excel consolidado de ${resumen.length} proveedores (${pendientes.length} ODCs) descargado.`);
+    } catch (err) {
+      console.error('Error al exportar deuda por proveedor:', err);
+      toast.dismiss(toastId);
+      toast.error('Error al generar el reporte de proveedores: ' + err.message);
+    } finally {
+      setExportandoReporte(false);
+    }
+  };
+
   return (
     <div className="liquidacion-container">
       {/* HEADER SECTION */}
@@ -2824,31 +3611,104 @@ const LiquidacionFacturas = ({ currentUser }) => {
           );
         })}
 
-        <button
-          onClick={exportarReporteCreditoYDeudas}
-          disabled={exportandoReporte}
-          style={{
-            marginLeft: 'auto',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            fontWeight: '800',
-            fontSize: '0.84rem',
-            padding: '9px 16px',
-            borderRadius: '10px',
-            border: '1px solid #059669',
-            backgroundColor: '#059669',
-            color: '#ffffff',
-            cursor: exportandoReporte ? 'wait' : 'pointer',
-            boxShadow: '0 3px 10px rgba(5, 150, 105, 0.25)',
-            transition: 'all 0.15s ease',
-            opacity: exportandoReporte ? 0.8 : 1
-          }}
-          title="Descargar reporte Excel de deudas pendientes por proveedor, plazos y semáforos de crédito"
-        >
-          <FileSpreadsheet size={16} />
-          <span>{exportandoReporte ? 'Generando Excel...' : 'Bajar Reporte Deudas Excel'}</span>
-        </button>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            onClick={() => exportarReporteODCPorEstado('pendientes')}
+            disabled={exportandoReporte}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              fontWeight: '800',
+              fontSize: '0.8rem',
+              padding: '9px 13px',
+              borderRadius: '10px',
+              border: '1px solid #d97706',
+              backgroundColor: '#d97706',
+              color: '#ffffff',
+              cursor: exportandoReporte ? 'wait' : 'pointer',
+              boxShadow: '0 3px 10px rgba(217, 119, 6, 0.22)',
+              opacity: exportandoReporte ? 0.75 : 1
+            }}
+            title="Descargar Excel con todas las Órdenes de Compra pendientes por pagar, desde la primera hasta la actual, ordenadas por correlativo"
+          >
+            <FileSpreadsheet size={15} />
+            <span>ODC Pendientes (Excel)</span>
+          </button>
+
+          <button
+            onClick={() => exportarReporteODCPorEstado('pagadas')}
+            disabled={exportandoReporte}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              fontWeight: '800',
+              fontSize: '0.8rem',
+              padding: '9px 13px',
+              borderRadius: '10px',
+              border: '1px solid #0f766e',
+              backgroundColor: '#0f766e',
+              color: '#ffffff',
+              cursor: exportandoReporte ? 'wait' : 'pointer',
+              boxShadow: '0 3px 10px rgba(15, 118, 110, 0.22)',
+              opacity: exportandoReporte ? 0.75 : 1
+            }}
+            title="Descargar Excel con todas las Órdenes de Compra pagadas/saldadas, desde la primera hasta la actual, ordenadas por correlativo"
+          >
+            <FileSpreadsheet size={15} />
+            <span>ODC Pagadas (Excel)</span>
+          </button>
+
+          <button
+            onClick={exportarDeudaPorProveedorExcel}
+            disabled={exportandoReporte}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              fontWeight: '800',
+              fontSize: '0.8rem',
+              padding: '9px 13px',
+              borderRadius: '10px',
+              border: '1px solid #1d4ed8',
+              backgroundColor: '#1d4ed8',
+              color: '#ffffff',
+              cursor: exportandoReporte ? 'wait' : 'pointer',
+              boxShadow: '0 3px 10px rgba(29, 78, 216, 0.22)',
+              opacity: exportandoReporte ? 0.75 : 1
+            }}
+            title="Descargar Excel consolidado con el total adeudado a cada proveedor y la cantidad de ODC pendientes"
+          >
+            <FileSpreadsheet size={15} />
+            <span>Deuda por Proveedor</span>
+          </button>
+
+          <button
+            onClick={exportarReporteCreditoYDeudas}
+            disabled={exportandoReporte}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              fontWeight: '800',
+              fontSize: '0.8rem',
+              padding: '9px 14px',
+              borderRadius: '10px',
+              border: '1px solid #059669',
+              backgroundColor: '#059669',
+              color: '#ffffff',
+              cursor: exportandoReporte ? 'wait' : 'pointer',
+              boxShadow: '0 3px 10px rgba(5, 150, 105, 0.25)',
+              transition: 'all 0.15s ease',
+              opacity: exportandoReporte ? 0.8 : 1
+            }}
+            title="Descargar reporte Excel de deudas pendientes por proveedor, plazos y semáforos de crédito"
+          >
+            <FileSpreadsheet size={15} />
+            <span>{exportandoReporte ? 'Generando...' : 'Reporte Deudas Excel'}</span>
+          </button>
+        </div>
       </div>
 
       {/* FILTER CONTROLS */}

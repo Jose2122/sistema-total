@@ -211,35 +211,35 @@ export default function ITEtiquetasPrint({ equipos, monitores, impresoras, redIn
                   outlineOffset: 2,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #cbd5e1', paddingBottom: 4 }}>
-                  <span style={{ fontSize: '0.68rem', fontWeight: 900, letterSpacing: '0.03em' }}>TOTAL CLEAN, C.A.</span>
-                  <span style={{ fontSize: '0.62rem', fontWeight: 800, background: '#0f172a', color: '#fff', padding: '1px 6px', borderRadius: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4, borderBottom: '1px solid #cbd5e1', paddingBottom: 3 }}>
+                  <span style={{ fontSize: '0.62rem', fontWeight: 900, letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>TOTAL CLEAN, C.A.</span>
+                  <span style={{ fontSize: '0.56rem', fontWeight: 800, background: '#0f172a', color: '#fff', padding: '1px 5px', borderRadius: 4, whiteSpace: 'nowrap', flexShrink: 0 }}>
                     {et.sucursal}
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontFamily: 'monospace', fontSize: '1.08rem', fontWeight: 900, color: '#1d4ed8', letterSpacing: '0.02em' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0 }}>
+                  <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                    <div style={{ fontFamily: 'monospace', fontSize: '0.96rem', fontWeight: 900, color: '#1d4ed8', letterSpacing: '0.01em', whiteSpace: 'nowrap' }}>
                       {et.codigo}
                     </div>
-                    <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#0f172a', marginTop: 2, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: '0.6rem', fontWeight: 700, color: '#0f172a', marginTop: 2, lineHeight: 1.25, wordBreak: 'break-word' }}>
                       {et.equipoTexto}
                     </div>
-                    <div style={{ fontSize: '0.65rem', color: '#334155', marginTop: 3 }}>
+                    <div style={{ fontSize: '0.59rem', color: '#334155', marginTop: 3, lineHeight: 1.2, wordBreak: 'break-word' }}>
                       <strong>Custodio:</strong> {et.custodio}
                     </div>
-                    <div style={{ fontSize: '0.61rem', color: '#475569', marginTop: 1 }}>
+                    <div style={{ fontSize: '0.57rem', color: '#475569', marginTop: 1, whiteSpace: 'nowrap' }}>
                       <strong>Asignado:</strong> {formatearFecha(et.fechaAsignacion)}
                     </div>
                   </div>
 
                   {incluirQR && (
                     <img
-                      src={`https://api.qrserver.com/v1/create-qr-code/?size=64x64&margin=1&data=${qrData}`}
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=1&data=${qrData}`}
                       alt={`QR ${et.codigo}`}
-                      width={52}
-                      height={52}
+                      width={48}
+                      height={48}
                       style={{ borderRadius: 4, border: '1px solid #e2e8f0', flexShrink: 0 }}
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
